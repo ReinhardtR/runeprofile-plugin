@@ -33,4 +33,8 @@ public class PlayerData {
 
     // item id -> quantity
     private Map<Integer, Integer> items = new HashMap<>();
+
+    // item id -> quantity obtained since the last sync, from the loot feed.
+    // The server adds these to the stored quantity of items already obtained.
+    private Map<Integer, Integer> itemDeltas = new HashMap<>();
 }

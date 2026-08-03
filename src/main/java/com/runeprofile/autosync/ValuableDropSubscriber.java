@@ -4,6 +4,8 @@ import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
 import com.runeprofile.data.Manifest;
 import com.runeprofile.data.activities.ValuableDropActivity;
+import com.runeprofile.events.ServerLootReceived;
+import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.ItemUtils;
 import com.runeprofile.utils.PlayerState;
 import lombok.extern.slf4j.Slf4j;
@@ -13,8 +15,6 @@ import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
-import net.runelite.client.plugins.loottracker.LootReceived;
-import net.runelite.http.api.loottracker.LootRecordType;
 
 import javax.annotation.Nullable;
 import javax.inject.Inject;
@@ -50,6 +50,9 @@ public class ValuableDropSubscriber {
     @Inject
     private ManifestService manifestService;
 
+    @Inject
+    private DiagnosticsLog diagnosticsLog;
+
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private boolean isEnabled() {
         return config.autosyncProfile() && config.trackValuableDrops() && PlayerState.isValidPlayerState(client);
@@ -63,9 +66,11 @@ public class ValuableDropSubscriber {
         eventBus.unregister(this);
     }
 
+    // Player kills never reach the server loot feed, so nothing here has to
+    // filter them out.
     @Subscribe
-    public void onLootReceived(LootReceived event) {
-        if (!isEnabled() || event.getType() == LootRecordType.PLAYER) {
+    public void onServerLootReceived(ServerLootReceived event) {
+        if (!isEnabled()) {
             return;
         }
 
@@ -90,6 +95,10 @@ public class ValuableDropSubscriber {
                     // Add each item as a separate drop
                     valuableDrops.add(new ValuableDropActivity(new ValuableDropActivity.Data(itemId, value)));
                 }
+
+                diagnosticsLog.write("DROP", itemId + " " + item.getName()
+                        + " x" + itemStack.getQuantity() + " value=" + value);
+                diagnosticsLog.count("valuable_drops");
             }
         }
 

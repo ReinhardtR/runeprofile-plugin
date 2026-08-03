@@ -4,12 +4,14 @@ import com.google.inject.Provides;
 
 import com.runeprofile.autosync.*;
 import com.runeprofile.data.AddActivities;
+import com.runeprofile.data.PlayerData;
 import com.runeprofile.data.UpdateProfileResult;
 import com.runeprofile.data.activities.Activity;
 import com.runeprofile.data.activities.ActivityData;
 import com.runeprofile.events.ProfileCreated;
 import com.runeprofile.events.ProfileDeleted;
 import com.runeprofile.ui.*;
+import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.PlayerState;
 import com.runeprofile.utils.RuneProfileApiException;
 import com.runeprofile.utils.Utils;
@@ -26,6 +28,8 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Slf4j
 @PluginDescriptor(
@@ -71,7 +75,13 @@ public class RuneProfilePlugin extends Plugin {
     private RsnChangeSubscriber rsnChangeSubscriber;
 
     @Inject
+    private ServerLootSubscriber serverLootSubscriber;
+
+    @Inject
     private ValuableDropSubscriber valuableDropSubscriber;
+
+    @Inject
+    private ClogQuantitySubscriber clogQuantitySubscriber;
 
     @Inject
     private SkillSubscriber skillSubscriber;
@@ -87,6 +97,9 @@ public class RuneProfilePlugin extends Plugin {
 
     @Inject
     private ConfigMigration configMigration;
+
+    @Inject
+    private DiagnosticsLog diagnosticsLog;
 
     @Inject
     private ManualUpdateButtonManager manualUpdateButtonManager;
@@ -111,6 +124,15 @@ public class RuneProfilePlugin extends Plugin {
 
     private RuneProfilePanel runeProfilePanel;
 
+    // A profile sync reads and uploads the player's full state, so only one may
+    // run at a time no matter which of the sync entry points triggered it.
+    private final AtomicBoolean syncInProgress = new AtomicBoolean(false);
+
+    // Set when a sync is requested while one is running, so the data that
+    // request would have carried is sent right after instead of waiting for the
+    // next scheduled sync.
+    private final AtomicBoolean syncRequestedWhileRunning = new AtomicBoolean(false);
+
     @Provides
     RuneProfileConfig provideConfig(ConfigManager configManager) {
         return configManager.getConfig(RuneProfileConfig.class);
@@ -123,12 +145,17 @@ public class RuneProfilePlugin extends Plugin {
         this.runeProfilePanel = injector.getInstance(RuneProfilePanel.class);
         runeProfilePanel.startUp();
 
+        diagnosticsLog.startUp();
+        diagnosticsLog.sessionStart();
+
         manifestService.startUp();
         playerDataService.startUp();
 
         autoSyncScheduler.startUp();
         profileCreationService.startUp();
+        serverLootSubscriber.startUp();
         valuableDropSubscriber.startUp();
+        clogQuantitySubscriber.startUp();
         collectionLogWidgetSubscriber.startUp();
         collectionNotificationSubscriber.startUp();
         rsnChangeSubscriber.startUp();
@@ -155,7 +182,9 @@ public class RuneProfilePlugin extends Plugin {
 
         autoSyncScheduler.shutDown();
         profileCreationService.shutDown();
+        serverLootSubscriber.shutDown();
         valuableDropSubscriber.shutDown();
+        clogQuantitySubscriber.shutDown();
         collectionLogWidgetSubscriber.shutDown();
         collectionNotificationSubscriber.shutDown();
         rsnChangeSubscriber.shutDown();
@@ -171,6 +200,8 @@ public class RuneProfilePlugin extends Plugin {
         collectionLogCommand.shutDown();
         commandSuggestionOverlay.shutDown();
         modelDumpCommand.shutDown();
+
+        diagnosticsLog.shutDown();
     }
 
     public CompletableFuture<UpdateProfileResult> updateProfileAsync(boolean isAutoSync, String eventSource) {
@@ -184,16 +215,36 @@ public class RuneProfilePlugin extends Plugin {
             throw new IllegalStateException("Invalid player state");
         }
 
+        if (!syncInProgress.compareAndSet(false, true)) {
+            // Whatever this sync would have carried is still pending, so ask for
+            // a follow-up rather than dropping it
+            syncRequestedWhileRunning.set(true);
+            diagnosticsLog.count("sync.skipped_already_running");
+            log.debug("Sync already in progress, skipping {}", eventSource);
+
+            if (!isAutoSync) {
+                clientThread.invokeLater(() -> {
+                    client.addChatMessage(ChatMessageType.CONSOLE, "RuneProfile", "A profile sync is already in progress.", "RuneProfile");
+                });
+            }
+
+            throw new IllegalStateException("Sync already in progress");
+        }
+
         if (!isAutoSync) {
             // If this is a manual sync, reset the auto-sync timer
             autoSyncScheduler.resetAutoSyncTimer();
         }
+
+        // Remembered so a successful sync only clears the data it actually sent
+        final AtomicReference<PlayerData> sentData = new AtomicReference<>();
 
         return playerDataService.getPlayerDataAsync().thenCompose((data) -> {
                     // sanity check: a player reported syncs going through on invalid worlds
                     if (!PlayerState.isValidPlayerState(client)) {
                         throw new IllegalStateException("Invalid player state after fetching player data");
                     }
+                    sentData.set(data);
                     return runeProfileApiClient.updateProfileAsync(data, eventSource)
                             .thenApply((result) -> {
                                 if (result != null && result.isCreated()) {
@@ -203,10 +254,20 @@ public class RuneProfilePlugin extends Plugin {
                             });
                 })
                 .whenComplete((result, ex) -> {
+                    syncInProgress.set(false);
+                    boolean followUpRequested = syncRequestedWhileRunning.getAndSet(false);
+
                     if (ex != null) {
                         log.error("Error updating profile", ex);
 
                         final String errorMessage = Utils.getApiErrorMessage(ex, "Failed to update your profile.");
+
+                        // Deltas are relative, so they have to go back to the
+                        // pending pile for the next sync rather than be lost
+                        playerDataService.restoreItemDeltas(sentData.get());
+
+                        diagnosticsLog.write("SYNC", "failed (" + eventSource + "): " + errorMessage);
+                        diagnosticsLog.count("sync.failed");
 
                         if (!isAutoSync) {
                             clientThread.invokeLater(() -> {
@@ -223,7 +284,21 @@ public class RuneProfilePlugin extends Plugin {
                         });
                     }
 
-                    playerDataService.reset();
+                    PlayerData data = sentData.get();
+                    if (diagnosticsLog.isEnabled() && data != null) {
+                        diagnosticsLog.write("SYNC", "ok (" + eventSource + ") items=" + data.getItems().size()
+                                + " deltas=" + data.getItemDeltas().size());
+                    }
+                    diagnosticsLog.count("sync.ok");
+
+                    // Only drops what this sync sent — anything obtained while it
+                    // was in flight stays pending for the next one
+                    playerDataService.clearSentData(data);
+
+                    if (followUpRequested) {
+                        log.debug("Running the sync that was skipped while this one was in progress");
+                        autoSyncScheduler.startRapidSync("skipped-sync-follow-up");
+                    }
                 });
     }
 

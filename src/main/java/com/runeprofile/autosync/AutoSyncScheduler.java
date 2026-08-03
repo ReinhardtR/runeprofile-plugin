@@ -14,7 +14,6 @@ import javax.inject.Singleton;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Singleton
@@ -33,9 +32,6 @@ public class AutoSyncScheduler {
 
     // A reference to the pending auto-sync task
     private ScheduledFuture<?> autoSyncFuture;
-
-    // Prevent multiple sync executions from overlapping
-    private final AtomicBoolean isSyncing = new AtomicBoolean(false);
 
     // Store remaining time when paused on logout (in milliseconds)
     private static final TimeUnit PAUSE_TIME_UNIT = TimeUnit.SECONDS;
@@ -158,19 +154,18 @@ public class AutoSyncScheduler {
     }
 
     /**
-     * Performs the actual sync, ensuring only one sync runs at a time.
+     * Starts a sync. Overlapping syncs are rejected by the plugin itself, which
+     * is the only place that sees every entry point.
+     * <p>
+     * Nothing may escape: this runs inside the scheduled task that also queues
+     * the next sync, so an exception here would end the cycle for the session.
      */
     private void performSync(String eventSource) {
-        if (!isSyncing.compareAndSet(false, true)) {
-            log.debug("Sync already in progress, skipping...");
-            return;
-        }
-
         log.debug("Syncing profile...");
         try {
             plugin.updateProfileAsync(true, eventSource);
-        } finally {
-            isSyncing.set(false);
+        } catch (Exception e) {
+            log.debug("Sync did not start ({}): {}", eventSource, e.getMessage());
         }
     }
 }

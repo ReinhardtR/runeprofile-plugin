@@ -3,9 +3,11 @@ package com.runeprofile.data;
 import lombok.Data;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Data
 public class Manifest {
@@ -35,6 +37,20 @@ public class Manifest {
      * add tracked drops (vestiges, Araxxor pieces, ...) without a plugin update.
      */
     List<SpecialValuableDrop> specialValuableDrops = new ArrayList<>();
+
+    /**
+     * Every item id tracked by the collection log, used to filter looted items
+     * down to the ones worth reporting a quantity change for. A set rather than
+     * an array because every use is a membership test, one per looted item.
+     */
+    Set<Integer> collectionLogItemIds = Collections.emptySet();
+
+    /**
+     * Remote kill switch for reporting collection log quantity increases from
+     * the loot feed. Defaults to false so a missing or older manifest leaves the
+     * feature off.
+     */
+    boolean itemQuantityDeltasEnabled = false;
 
     @Data
     public static class SpecialValuableDrop {

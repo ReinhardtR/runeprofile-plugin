@@ -1,0 +1,137 @@
+package com.runeprofile.autosync;
+
+import com.runeprofile.RuneProfileConfig;
+import com.runeprofile.data.Manifest;
+import com.runeprofile.events.ServerLootReceived;
+import com.runeprofile.utils.DiagnosticsLog;
+import com.runeprofile.utils.ItemUtils;
+import com.runeprofile.utils.PlayerState;
+import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.Client;
+import net.runelite.api.ItemComposition;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemStack;
+
+import javax.annotation.Nullable;
+import javax.inject.Inject;
+import javax.inject.Singleton;
+import java.util.Set;
+
+/**
+ * Reports collection log quantity increases from looted items.
+ * <p>
+ * The collection log only sends a chat message or popup for items obtained for
+ * the first time, so duplicates of an already obtained item never reach the
+ * profile until the log is opened again. Looted items that the collection log
+ * tracks are accumulated as deltas and ride along with the next sync, where the
+ * server adds them to items it already knows were obtained.
+ */
+@Slf4j
+@Singleton
+public class ClogQuantitySubscriber {
+    @Inject
+    private EventBus eventBus;
+
+    @Inject
+    private Client client;
+
+    @Inject
+    private ItemManager itemManager;
+
+    @Inject
+    private RuneProfileConfig config;
+
+    @Inject
+    private ManifestService manifestService;
+
+    @Inject
+    private PlayerDataService playerDataService;
+
+    @Inject
+    private AutoSyncScheduler autoSyncScheduler;
+
+    @Inject
+    private DiagnosticsLog diagnosticsLog;
+
+    private boolean isEnabled() {
+        return config.autosyncProfile() && PlayerState.isValidPlayerState(client);
+    }
+
+    public void startUp() {
+        eventBus.register(this);
+    }
+
+    public void shutDown() {
+        eventBus.unregister(this);
+    }
+
+    @Subscribe
+    public void onServerLootReceived(ServerLootReceived event) {
+        if (!isEnabled()) {
+            return;
+        }
+
+        Manifest manifest = manifestService.getManifest();
+        if (manifest == null || !manifest.isItemQuantityDeltasEnabled()) {
+            diagnosticsLog.count("clog.skipped_feature_off");
+            return;
+        }
+
+        // Read from the same manifest as the flag above, so a refresh in between
+        // cannot pair one manifest's flag with another's item ids
+        Set<Integer> collectionLogItemIds = manifest.getCollectionLogItemIds();
+        if (collectionLogItemIds.isEmpty()) {
+            diagnosticsLog.count("clog.skipped_no_item_ids");
+            return;
+        }
+
+        int recorded = 0;
+
+        for (ItemStack itemStack : event.getItems()) {
+            Integer itemId = unnotedItemId(itemStack.getId());
+            if (itemId == null || !collectionLogItemIds.contains(itemId)) {
+                continue;
+            }
+
+            playerDataService.addItemDelta(itemId, itemStack.getQuantity());
+            recorded++;
+            diagnosticsLog.count("clog.items_recorded");
+
+            if (diagnosticsLog.isEnabled()) {
+                diagnosticsLog.write("CLOG", "+" + itemStack.getQuantity() + " " + itemId
+                        + " " + itemName(itemId)
+                        + " (pending items=" + playerDataService.getPendingItemDeltaCount() + ")");
+            }
+        }
+
+        if (recorded == 0) {
+            return;
+        }
+
+        autoSyncScheduler.startRapidSync("server-loot");
+    }
+
+    /**
+     * The game normalises noted ids inside the loot script itself, after the
+     * arguments we read, so it has to be done here.
+     */
+    private @Nullable Integer unnotedItemId(int itemId) {
+        try {
+            ItemComposition composition = itemManager.getItemComposition(itemId);
+            return ItemUtils.getUnnotedItemId(composition);
+        } catch (Exception e) {
+            log.debug("Failed to resolve item {}", itemId, e);
+            return null;
+        }
+    }
+
+    private String itemName(int itemId) {
+        try {
+            return itemManager.getItemComposition(itemId).getName();
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+}

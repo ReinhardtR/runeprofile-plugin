@@ -11,7 +11,6 @@ import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.VarClientID;
-import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 
@@ -101,7 +100,11 @@ public class CollectionNotificationSubscriber {
     // License: BSD 2-Clause License
     @Subscribe
     public void onChatMessage(ChatMessage chatMessage) {
-        if (chatMessage.getType() != ChatMessageType.GAMEMESSAGE || client.getVarbitValue(VarbitID.OPTION_COLLECTION_NEW_ITEM) != 1 || !isEnabled()) {
+        // No check on OPTION_COLLECTION_NEW_ITEM: it is a bitfield holding both
+        // notification styles, so testing it for 1 silently ignored the message
+        // whenever the player had both enabled. The server only sends this
+        // message when the setting is on, which makes receiving it the proof.
+        if (chatMessage.getType() != ChatMessageType.GAMEMESSAGE || !isEnabled()) {
             return;
         }
 
@@ -143,7 +146,7 @@ public class CollectionNotificationSubscriber {
             log.debug("Failed to find item ID for: {}", itemName);
             return;
         }
-        playerDataService.storeItem(itemId, 1);
+        playerDataService.storeNewItem(itemId);
         autoSyncScheduler.startRapidSync("collection-notification");
     }
 }

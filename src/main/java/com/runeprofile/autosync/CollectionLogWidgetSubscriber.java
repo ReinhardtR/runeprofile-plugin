@@ -1,6 +1,7 @@
 package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfilePlugin;
+import com.runeprofile.utils.DiagnosticsLog;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -33,6 +34,9 @@ public class CollectionLogWidgetSubscriber {
 
     @Inject
     private PlayerDataService playerDataService;
+
+    @Inject
+    private DiagnosticsLog diagnosticsLog;
 
     @Inject
     private RuneProfilePlugin plugin;
@@ -74,6 +78,8 @@ public class CollectionLogWidgetSubscriber {
         if (hasClogScriptFired && hasBufferPassed) {
             tickCollectionLogScriptFired = -1;
             log.debug("Clog items script has fired, is manual sync: {}", isManualSync);
+
+            playerDataService.onCollectionLogTransmitted();
             if (isManualSync) {
                 scheduledExecutorService.execute(() -> plugin.updateProfileAsync(false, "manual-update-button-clog"));
                 isManualSync = false;
@@ -104,6 +110,13 @@ public class CollectionLogWidgetSubscriber {
         int itemId = (int) args[1];
         int quantity = (int) args[2];
         log.debug("Item id: {}, Quantity: {}", itemId, quantity);
+
+        // args[3] is a third int the game's own transmit script never reads.
+        // Logged to find out what the server puts there — a per-item count cap
+        // would be the useful answer, since that is not in the game cache.
+        if (diagnosticsLog.isEnabled() && args.length > 3) {
+            diagnosticsLog.write("CLOGTX", itemId + " qty=" + quantity + " arg3=" + args[3]);
+        }
 
         playerDataService.storeItem(itemId, quantity);
     }

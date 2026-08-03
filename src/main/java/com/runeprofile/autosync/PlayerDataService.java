@@ -17,10 +17,14 @@ import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Singleton
@@ -42,7 +46,17 @@ public class PlayerDataService {
 
     // Clog items are not available through the client API, so we store them manually on clog open or item collection.
     // See: CollectionLogWidgetSubscriber and CollectionNotificationSubscriber
-    private final Map<Integer, Integer> clogItems = new HashMap<>();
+    private final Map<Integer, Integer> clogItems = new ConcurrentHashMap<>();
+
+    // Items the collection log announced as newly obtained, kept apart from the
+    // quantities above because a pending delta for one of these is the amount
+    // obtained rather than an increase on top of an earlier count.
+    // See: CollectionNotificationSubscriber
+    private final Set<Integer> newItemIds = ConcurrentHashMap.newKeySet();
+
+    // Quantity increases seen since the last successful sync, keyed by item id.
+    // See: ClogQuantitySubscriber
+    private final Map<Integer, Integer> pendingItemDeltas = new ConcurrentHashMap<>();
 
     public void startUp() {
         eventBus.register(this);
@@ -54,6 +68,7 @@ public class PlayerDataService {
 
     public void reset() {
         clearItems();
+        pendingItemDeltas.clear();
     }
 
     @Subscribe
@@ -62,13 +77,96 @@ public class PlayerDataService {
         reset();
     }
 
+    /** Records an authoritative quantity, as read from a collection log transmit. */
     public void storeItem(int itemId, int quantity) {
         if (quantity <= 0) return;
         clogItems.put(itemId, quantity);
     }
 
+    /**
+     * Records that the collection log announced an item as newly obtained. How
+     * many were obtained comes from the loot feed if it saw the drop, so the
+     * quantity is resolved when the payload is built.
+     */
+    public void storeNewItem(int itemId) {
+        newItemIds.add(itemId);
+    }
+
     public void clearItems() {
         clogItems.clear();
+        newItemIds.clear();
+    }
+
+    /**
+     * Called once a full collection log transmit has been stored. It reports an
+     * authoritative quantity for every item, so anything pending is either
+     * already included in it or would double count on top of it.
+     */
+    public void onCollectionLogTransmitted() {
+        newItemIds.clear();
+        pendingItemDeltas.clear();
+    }
+
+    /**
+     * Records that {@code quantity} more of an item was obtained. Deltas are
+     * relative, so they are summed until a sync consumes them.
+     */
+    public void addItemDelta(int itemId, int quantity) {
+        if (quantity <= 0) return;
+        pendingItemDeltas.merge(itemId, quantity, Integer::sum);
+    }
+
+    public int getPendingItemDeltaCount() {
+        return pendingItemDeltas.size();
+    }
+
+    /**
+     * Moves the pending deltas into the payload being built. They leave the
+     * pending map immediately, so a sync starting while this one is in flight
+     * cannot send them a second time — deltas are relative, so sending them
+     * twice would double the count.
+     */
+    private Map<Integer, Integer> drainItemDeltas() {
+        Map<Integer, Integer> drained = new HashMap<>();
+        for (Integer itemId : new ArrayList<>(pendingItemDeltas.keySet())) {
+            Integer quantity = pendingItemDeltas.remove(itemId);
+            if (quantity != null) {
+                drained.put(itemId, quantity);
+            }
+        }
+        return drained;
+    }
+
+    /**
+     * Returns deltas to the pending map after a failed sync, so the next one
+     * carries them. Summed rather than replaced, in case more of the same item
+     * was obtained while the request was in flight.
+     */
+    public void restoreItemDeltas(@Nullable PlayerData sentData) {
+        if (sentData == null) {
+            return;
+        }
+
+        for (Map.Entry<Integer, Integer> delta : sentData.getItemDeltas().entrySet()) {
+            pendingItemDeltas.merge(delta.getKey(), delta.getValue(), Integer::sum);
+        }
+    }
+
+    /**
+     * Drops the stored clog items a successful sync consumed, leaving anything
+     * recorded while that sync was in flight. Clearing outright would lose items
+     * obtained during the request.
+     */
+    public void clearSentData(@Nullable PlayerData sentData) {
+        if (sentData == null) {
+            return;
+        }
+
+        for (Map.Entry<Integer, Integer> item : sentData.getItems().entrySet()) {
+            // Leaves the entry alone if a newer quantity arrived meanwhile
+            clogItems.remove(item.getKey(), item.getValue());
+            newItemIds.remove(item.getKey());
+        }
     }
 
     public CompletableFuture<String> getAccountIdAsync() {
@@ -83,30 +181,90 @@ public class PlayerDataService {
     public CompletableFuture<PlayerData> getPlayerDataAsync() {
         CompletableFuture<PlayerData> playerDataFuture = new CompletableFuture<>();
         clientThread.invokeLater(() -> {
-            Manifest manifest = manifestService.getManifest();
-            PlayerData playerData = new PlayerData();
-
-            Player player = client.getLocalPlayer();
-
-            playerData.setId(AccountHash.getHashed(client));
-            playerData.setUsername(player.getName());
-            playerData.setAccountType(client.getVarbitValue(VarbitID.IRONMAN));
-            playerData.setClan(getPlayerClanData(player));
-            playerData.setGroupName(getPlayerGroupName());
-
-            collectSkills(playerData);
-            collectQuests(playerData, manifest);
-            collectCombatAchievementVarps(playerData, manifest);
-            collectAchievementDiaryTiers(playerData);
-
-            // Unlike the rest, clog items are accumulated as the player sees them
-            // rather than read from the client here.
-            playerData.setItems(clogItems);
-
-            log.debug("Player Data: {}", playerData);
-            playerDataFuture.complete(playerData);
+            // The future must always complete: a caller holding the sync lock
+            // would otherwise never release it (e.g. logging out mid-build)
+            try {
+                playerDataFuture.complete(buildPlayerData());
+            } catch (Exception e) {
+                playerDataFuture.completeExceptionally(e);
+            }
         });
         return playerDataFuture;
+    }
+
+    private PlayerData buildPlayerData() {
+        Manifest manifest = manifestService.getManifest();
+        PlayerData playerData = new PlayerData();
+
+        Player player = client.getLocalPlayer();
+
+        playerData.setId(AccountHash.getHashed(client));
+        playerData.setUsername(player.getName());
+        playerData.setAccountType(client.getVarbitValue(VarbitID.IRONMAN));
+        playerData.setClan(getPlayerClanData(player));
+        playerData.setGroupName(getPlayerGroupName());
+
+        collectSkills(playerData);
+        collectQuests(playerData, manifest);
+        collectCombatAchievementVarps(playerData, manifest);
+        collectAchievementDiaryTiers(playerData);
+
+        // Unlike the rest, clog items are accumulated as the player sees them
+        // rather than read from the client here.
+        collectItems(playerData);
+
+        log.debug("Player Data: {}", playerData);
+        return playerData;
+    }
+
+    /**
+     * Resolves what is known about collection log items into the payload.
+     * <p>
+     * Copied out of the pending state so nothing obtained mid-sync mutates the
+     * payload, and deltas are drained here so a sync starting while this one is
+     * in flight cannot send them again — they are relative, so a second
+     * application would double the count.
+     * <p>
+     * A delta only travels on its own when nothing else in the payload already
+     * accounts for the item. Otherwise it is resolved against what is known,
+     * because the two mean different things: for an item the log just announced,
+     * the looted amount <em>is</em> the amount obtained, while for an item a
+     * transmit already counted, the drop happened after that count was taken and
+     * adds to it.
+     */
+    private void collectItems(PlayerData playerData) {
+        Map<Integer, Integer> items = new HashMap<>(clogItems);
+        Map<Integer, Integer> deltas = drainItemDeltas();
+
+        for (Integer newItemId : newItemIds) {
+            if (items.containsKey(newItemId)) {
+                // A transmit reported a real count for it, which outranks this
+                continue;
+            }
+
+            Integer delta = deltas.remove(newItemId);
+            int quantity = delta != null ? Math.max(1, delta) : 1;
+            items.put(newItemId, quantity);
+            clogItems.put(newItemId, quantity);
+        }
+
+        for (Iterator<Map.Entry<Integer, Integer>> it = deltas.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<Integer, Integer> delta = it.next();
+            Integer known = items.get(delta.getKey());
+            if (known == null) {
+                continue;
+            }
+
+            int combined = known + delta.getValue();
+            items.put(delta.getKey(), combined);
+            // Stored as well, so a failed sync keeps the knowledge and a later
+            // one does not fold the same delta onto a stale count
+            clogItems.put(delta.getKey(), combined);
+            it.remove();
+        }
+
+        playerData.setItems(items);
+        playerData.setItemDeltas(deltas);
     }
 
     private void collectSkills(PlayerData playerData) {
