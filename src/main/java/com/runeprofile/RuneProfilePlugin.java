@@ -78,6 +78,9 @@ public class RuneProfilePlugin extends Plugin {
     private ServerLootSubscriber serverLootSubscriber;
 
     @Inject
+    private RewardContainerSubscriber rewardContainerSubscriber;
+
+    @Inject
     private ValuableDropSubscriber valuableDropSubscriber;
 
     @Inject
@@ -154,6 +157,7 @@ public class RuneProfilePlugin extends Plugin {
         autoSyncScheduler.startUp();
         profileCreationService.startUp();
         serverLootSubscriber.startUp();
+        rewardContainerSubscriber.startUp();
         valuableDropSubscriber.startUp();
         clogQuantitySubscriber.startUp();
         collectionLogWidgetSubscriber.startUp();
@@ -183,6 +187,7 @@ public class RuneProfilePlugin extends Plugin {
         autoSyncScheduler.shutDown();
         profileCreationService.shutDown();
         serverLootSubscriber.shutDown();
+        rewardContainerSubscriber.shutDown();
         valuableDropSubscriber.shutDown();
         clogQuantitySubscriber.shutDown();
         collectionLogWidgetSubscriber.shutDown();

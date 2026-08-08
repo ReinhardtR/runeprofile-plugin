@@ -218,19 +218,11 @@ public class PlayerDataService {
     }
 
     /**
-     * Resolves what is known about collection log items into the payload.
+     * Resolves what is known about collection log items into the payload: a
+     * pending delta means something different depending on where the stored
+     * count came from, so it is never sent alongside one.
      * <p>
-     * Copied out of the pending state so nothing obtained mid-sync mutates the
-     * payload, and deltas are drained here so a sync starting while this one is
-     * in flight cannot send them again — they are relative, so a second
-     * application would double the count.
-     * <p>
-     * A delta only travels on its own when nothing else in the payload already
-     * accounts for the item. Otherwise it is resolved against what is known,
-     * because the two mean different things: for an item the log just announced,
-     * the looted amount <em>is</em> the amount obtained, while for an item a
-     * transmit already counted, the drop happened after that count was taken and
-     * adds to it.
+     * See docs/loot-tracking.md.
      */
     private void collectItems(PlayerData playerData) {
         Map<Integer, Integer> items = new HashMap<>(clogItems);

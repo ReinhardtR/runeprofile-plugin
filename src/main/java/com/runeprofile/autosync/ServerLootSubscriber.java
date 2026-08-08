@@ -31,15 +31,10 @@ import java.util.List;
 
 /**
  * Republishes the game's own server-side loot feed as {@link ServerLootReceived}.
+ * In practice this is npc loot only, and it needs the in-game "Loot Tracker -
+ * Track loot" setting to be on.
  * <p>
- * The server calls one of four client scripts per looted item, each with the
- * same argument layout: {@code [1]} source, {@code [2]} event id, {@code [3]}
- * item id, {@code [4]} quantity. Items sharing an event id belong to one loot
- * event, so they are grouped and flushed when the event id changes or the tick
- * ends — mirroring how RuneLite's own LootManager handles script 7192.
- * <p>
- * The feed is only sent when the in-game "Loot Tracker - Track loot" setting is
- * on, which is why {@link #warnIfFeedDisabled()} exists.
+ * See docs/loot-tracking.md.
  */
 @Slf4j
 @Singleton

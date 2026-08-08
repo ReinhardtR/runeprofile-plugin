@@ -6,15 +6,9 @@ import net.runelite.client.game.ItemStack;
 import java.util.List;
 
 /**
- * Loot reported by the game's own loot tracker.
+ * Loot the player received, from whichever producer saw it. Never player kills.
  * <p>
- * The server invokes one of four client scripts per looted item, which the
- * {@link com.runeprofile.autosync.ServerLootSubscriber} groups back into a
- * single event. Unlike the loot tracker plugin's {@code LootReceived}, this
- * needs no other plugin to be enabled and always carries exact item ids.
- * <p>
- * Player kills never appear here — those only ever arrive as
- * {@code PlayerLootReceived}.
+ * See docs/loot-tracking.md.
  */
 @Data
 public class ServerLootReceived {
@@ -26,7 +20,9 @@ public class ServerLootReceived {
         /** Script 7196 — opening an item, e.g. clue caskets. */
         ITEM,
         /** Script 7198 — named events. */
-        EVENT
+        EVENT,
+        /** A reward interface read directly, not from a loot script. */
+        INTERFACE
     }
 
     private final SourceType sourceType;

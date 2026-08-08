@@ -20,13 +20,10 @@ import javax.inject.Singleton;
 import java.util.Set;
 
 /**
- * Reports collection log quantity increases from looted items.
+ * Reports collection log quantity increases from looted items, as deltas that
+ * ride along with the next sync.
  * <p>
- * The collection log only sends a chat message or popup for items obtained for
- * the first time, so duplicates of an already obtained item never reach the
- * profile until the log is opened again. Looted items that the collection log
- * tracks are accumulated as deltas and ride along with the next sync, where the
- * server adds them to items it already knows were obtained.
+ * See docs/loot-tracking.md.
  */
 @Slf4j
 @Singleton
