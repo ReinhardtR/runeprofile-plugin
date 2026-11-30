@@ -79,7 +79,9 @@ public class CollectionLogCommand {
 
     private final Map<Integer, Integer> loadedItemIcons = new HashMap<>();
     private final String COLLECTION_LOG_COMMAND = "!log";
-    private final Pattern COLLECTION_LOG_COMMAND_PATTERN = Pattern.compile("^(" + COLLECTION_LOG_COMMAND + ")\\s+([a-zA-Z]+(?: [a-zA-Z]+)*)$", Pattern.CASE_INSENSITIVE);
+    // Any page text is accepted; the API matches it against page names and aliases, so names
+    // with apostrophes, brackets or letters like "æ" (Prison of Ræun) aren't rejected here.
+    private final Pattern COLLECTION_LOG_COMMAND_PATTERN = Pattern.compile("^(" + COLLECTION_LOG_COMMAND + ")\\s+(\\S.*?)\\s*$", Pattern.CASE_INSENSITIVE);
 
     public void startUp() {
         eventBus.register(this);
