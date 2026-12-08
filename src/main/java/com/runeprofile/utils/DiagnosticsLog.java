@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -26,32 +27,35 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Development-only plain text log of what the loot and collection log tracking
- * actually did during a play session, written to
- * {@code .runelite/runeprofile/diagnostics.txt}.
+ * Development-only plain text log of everything the loot and collection log
+ * tracking saw and did during a play session. One file per client start, under
+ * {@code .runelite/runeprofile/diagnostics/}.
  * <p>
  * Active only in a development client (see {@link DevMode}), never in a released
  * build, so it cannot ship switched on. Every call is a no-op otherwise, so
  * nothing is formatted or queued.
  * <p>
- * Kept deliberately small even when active: one line per loot event rather than
- * per item, counters instead of lines for anything high frequency, a rolled up
- * summary every 30 minutes, and a single 1 MB rotation.
+ * Every line carries the wall clock time and the game tick, so lines written by
+ * different observers of the same moment can be lined up. See
+ * docs/diagnostics.md for the line categories.
  */
 @Slf4j
 @Singleton
 public class DiagnosticsLog {
     private static final String DIRECTORY_NAME = "runeprofile";
-    private static final String FILE_NAME = "diagnostics.txt";
-    private static final String ROTATED_FILE_NAME = "diagnostics.prev.txt";
+    private static final String SUBDIRECTORY_NAME = "diagnostics";
 
-    private static final long MAX_FILE_BYTES = 1024 * 1024;
-    private static final int MAX_QUEUED_LINES = 2000;
-    private static final int FLUSH_SECONDS = 5;
-    private static final int SUMMARY_MINUTES = 30;
+    // A session file is split once it passes this size, and the oldest files are
+    // deleted once the directory holds more than MAX_FILES
+    private static final long MAX_FILE_BYTES = 25L * 1024 * 1024;
+    private static final int MAX_FILES = 30;
+    private static final int MAX_QUEUED_LINES = 50_000;
+    private static final int FLUSH_SECONDS = 2;
+    private static final int SUMMARY_MINUTES = 15;
 
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter FILE_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     private static final boolean ENABLED = DevMode.ENABLED;
 
@@ -62,6 +66,11 @@ public class DiagnosticsLog {
     private final AtomicInteger pendingCount = new AtomicInteger();
     private final AtomicInteger droppedLines = new AtomicInteger();
     private final Map<String, AtomicInteger> counters = new ConcurrentHashMap<>();
+
+    private final String sessionStamp = LocalDateTime.now().format(FILE_STAMP);
+    private int filePart = 1;
+
+    private volatile int tick = -1;
 
     private ScheduledFuture<?> flushFuture;
     private ScheduledFuture<?> summaryFuture;
@@ -94,9 +103,14 @@ public class DiagnosticsLog {
         flush();
     }
 
+    /** The game tick stamped on every following line. */
+    public void setTick(int tick) {
+        this.tick = tick;
+    }
+
     /**
-     * Writes one line. Categories are short and uppercase (LOOT, CLOG, DROP,
-     * SYNC, WARN) so the file can be filtered with a plain text search.
+     * Writes one line. Categories are short and uppercase so the file can be
+     * filtered with a plain text search.
      */
     public void write(String category, String message) {
         if (!isEnabled()) {
@@ -108,14 +122,22 @@ public class DiagnosticsLog {
             return;
         }
 
-        pending.add(LocalDateTime.now().format(TIME) + "  " + category + "  " + message);
+        pending.add(LocalDateTime.now().format(TIME) + " t=" + tick + "  " + pad(category) + "  " + message);
         pendingCount.incrementAndGet();
     }
 
+    private static String pad(String category) {
+        if (category.length() >= 9) {
+            return category;
+        }
+        char[] padding = new char[9 - category.length()];
+        Arrays.fill(padding, ' ');
+        return category + new String(padding);
+    }
+
     /**
-     * Counts an occurrence without writing a line. Use for anything that would
-     * otherwise repeat hundreds of times a session; the totals appear in the
-     * summary.
+     * Counts an occurrence without writing a line. The totals appear in the
+     * summary lines.
      */
     public void count(String key) {
         if (!isEnabled()) {
@@ -128,7 +150,9 @@ public class DiagnosticsLog {
         if (!isEnabled()) {
             return;
         }
-        write("SESSION", "start " + LocalDateTime.now().format(DATE_TIME) + " plugin=" + pluginVersion());
+        write("SESSION", "start " + LocalDateTime.now().format(DATE_TIME) + " plugin=" + pluginVersion()
+                + " java=" + System.getProperty("java.version")
+                + " os=" + System.getProperty("os.name"));
     }
 
     /**
@@ -167,7 +191,7 @@ public class DiagnosticsLog {
         write("SUMMARY", builder.toString());
     }
 
-    private void flush() {
+    private synchronized void flush() {
         if (pending.isEmpty()) {
             return;
         }
@@ -186,7 +210,11 @@ public class DiagnosticsLog {
             }
 
             if (file.length() > MAX_FILE_BYTES) {
-                rotate(file);
+                filePart++;
+                file = resolveFile();
+                if (file == null) {
+                    return;
+                }
             }
 
             try (Writer writer = new BufferedWriter(new OutputStreamWriter(
@@ -203,22 +231,33 @@ public class DiagnosticsLog {
     }
 
     private File resolveFile() {
-        File directory = new File(RuneLite.RUNELITE_DIR, DIRECTORY_NAME);
+        File directory = new File(new File(RuneLite.RUNELITE_DIR, DIRECTORY_NAME), SUBDIRECTORY_NAME);
         if (!directory.exists() && !directory.mkdirs()) {
             log.debug("Could not create diagnostics directory {}", directory);
             return null;
         }
-        return new File(directory, FILE_NAME);
+
+        String name = "session-" + sessionStamp + (filePart > 1 ? "-part" + filePart : "") + ".txt";
+        File file = new File(directory, name);
+        if (!file.exists()) {
+            prune(directory);
+        }
+        return file;
     }
 
-    private void rotate(File file) {
-        File rotated = new File(file.getParentFile(), ROTATED_FILE_NAME);
-        if (rotated.exists() && !rotated.delete()) {
-            log.debug("Could not delete rotated diagnostics log");
+    /** Deletes the oldest session files, leaving room for a new one. */
+    private void prune(File directory) {
+        File[] files = directory.listFiles((dir, name) -> name.startsWith("session-") && name.endsWith(".txt"));
+        if (files == null || files.length < MAX_FILES) {
             return;
         }
-        if (!file.renameTo(rotated)) {
-            log.debug("Could not rotate diagnostics log");
+
+        // The timestamp in the name sorts chronologically
+        Arrays.sort(files);
+        for (int i = 0; i <= files.length - MAX_FILES; i++) {
+            if (!files[i].delete()) {
+                log.debug("Could not delete old diagnostics log {}", files[i]);
+            }
         }
     }
 }

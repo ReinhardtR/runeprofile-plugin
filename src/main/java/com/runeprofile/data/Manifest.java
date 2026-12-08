@@ -52,6 +52,13 @@ public class Manifest {
      */
     boolean itemQuantityDeltasEnabled = false;
 
+    /**
+     * Remote switch for crediting new collection log items from the game's
+     * "last obtained" varps. Defaults to false: until it is proven in a live
+     * client the plugin only observes them.
+     */
+    boolean newItemVarpsEnabled = false;
+
     @Data
     public static class SpecialValuableDrop {
         int itemId = 0;

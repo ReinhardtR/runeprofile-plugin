@@ -71,6 +71,9 @@ public class ValuableDropSubscriber {
     @Subscribe
     public void onServerLootReceived(ServerLootReceived event) {
         if (!isEnabled()) {
+            diagnosticsLog.write("DROP", "skipped: autosync=" + config.autosyncProfile()
+                    + " track_valuable_drops=" + config.trackValuableDrops()
+                    + " valid_player_state=" + PlayerState.isValidPlayerState(client));
             return;
         }
 
@@ -87,7 +90,7 @@ public class ValuableDropSubscriber {
         for (ItemStack itemStack : items) {
             ItemComposition item = itemManager.getItemComposition(itemStack.getId());
             int itemId = ItemUtils.getUnnotedItemId(item);
-            int value = ItemUtils.getPerceivedItemValue(itemManager, itemId, valueOverrides);
+            long value = ItemUtils.getPerceivedItemValue(itemManager, itemId, valueOverrides);
 
             if (value >= threshold) {
                 for (int i = 0; i < itemStack.getQuantity(); i++) {
@@ -96,9 +99,15 @@ public class ValuableDropSubscriber {
                     valuableDrops.add(new ValuableDropActivity(new ValuableDropActivity.Data(itemId, value)));
                 }
 
-                diagnosticsLog.write("DROP", itemId + " " + item.getName()
-                        + " x" + itemStack.getQuantity() + " value=" + value);
+                diagnosticsLog.write("DROP", "valuable " + itemId + " " + item.getName()
+                        + " x" + itemStack.getQuantity() + " value=" + value + " threshold=" + threshold
+                        + " override=" + (valueOverrides != null && valueOverrides.containsKey(itemId))
+                        + " manifest_loaded=" + (manifest != null));
                 diagnosticsLog.count("valuable_drops");
+            } else if (value >= threshold / 4) {
+                // Near misses show whether the threshold or a price is the reason
+                diagnosticsLog.write("DROP", "below threshold " + itemId + " " + item.getName()
+                        + " x" + itemStack.getQuantity() + " value=" + value + " threshold=" + threshold);
             }
         }
 

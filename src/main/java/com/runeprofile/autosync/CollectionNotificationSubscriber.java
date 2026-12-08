@@ -2,6 +2,7 @@ package com.runeprofile.autosync;
 
 import com.google.common.collect.ImmutableSet;
 import com.runeprofile.RuneProfileConfig;
+import com.runeprofile.diagnostics.DiagnosticsProbe;
 import com.runeprofile.utils.ItemSearcher;
 import com.runeprofile.utils.PlayerState;
 import com.runeprofile.utils.Utils;
@@ -41,6 +42,9 @@ public class CollectionNotificationSubscriber {
 
     @Inject
     private ItemSearcher itemSearcher;
+
+    @Inject
+    private DiagnosticsProbe diagnosticsProbe;
 
     private static final Pattern NEW_ITEM_REGEX = Pattern.compile("New item added to your collection log: (?<itemName>(.*))");
     private static final int POPUP_PREFIX_LENGTH = "New item:".length();
@@ -111,7 +115,7 @@ public class CollectionNotificationSubscriber {
         Matcher matcher = NEW_ITEM_REGEX.matcher(chatMessage.getMessage());
         if (matcher.find()) {
             String itemName = matcher.group("itemName");
-            handleAutosync(itemName);
+            handleAutosync(itemName, "chat");
             log.debug("Chat message found for new item: {}", itemName);
         }
     }
@@ -129,23 +133,26 @@ public class CollectionNotificationSubscriber {
             if (popupStarted.getAndSet(false) && "Collection log".equalsIgnoreCase(topText) && isEnabled()) {
                 String bottomText = Utils.sanitize(client.getVarcStrValue(VarClientID.NOTIFICATION_MAIN));
                 String itemName = bottomText.substring(POPUP_PREFIX_LENGTH).trim();
-                handleAutosync(itemName);
+                handleAutosync(itemName, "popup");
                 log.debug("Script fired for new item: {}", itemName);
             }
         }
     }
 
-    private void handleAutosync(String itemName) {
+    private void handleAutosync(String itemName, String via) {
         if (IGNORED_ITEMS.contains(itemName)) {
             log.debug("Ignoring collection log item with non-unique name: {}", itemName);
+            diagnosticsProbe.noteNotificationItem(via, itemName, null, "ignored-ambiguous-name");
             return;
         }
 
         Integer itemId = itemSearcher.findItemId(itemName);
         if (itemId == null) {
             log.debug("Failed to find item ID for: {}", itemName);
+            diagnosticsProbe.noteNotificationItem(via, itemName, null, "name-not-found");
             return;
         }
+        diagnosticsProbe.noteNotificationItem(via, itemName, itemId, "stored");
         playerDataService.storeNewItem(itemId);
         autoSyncScheduler.startRapidSync("collection-notification");
     }

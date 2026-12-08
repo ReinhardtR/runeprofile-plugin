@@ -20,6 +20,12 @@ public class PlayerData {
     @Nullable
     private String groupName;
 
+    // gim_groupsize varbit, 0 outside Group Ironman
+    private Integer gimGroupSize;
+
+    // HC_MAIN varbit, 1 for a Hardcore Worlds character
+    private Integer hardcoreMain;
+
     // skill name -> xp
     private Map<String, Integer> skills = new HashMap<>();
 
@@ -37,4 +43,10 @@ public class PlayerData {
     // item id -> quantity obtained since the last sync, from the loot feed.
     // The server adds these to the stored quantity of items already obtained.
     private Map<Integer, Integer> itemDeltas = new HashMap<>();
+
+    // Chat Commands boss key -> kill count
+    private Map<String, Integer> killCounts = new HashMap<>();
+
+    // Chat Commands boss key -> personal best in seconds
+    private Map<String, Double> personalBests = new HashMap<>();
 }

@@ -128,12 +128,13 @@ public class ServerLootSubscriber {
 
     @Subscribe
     public void onScriptPreFired(ScriptPreFired preFired) {
-        if (lootKeyChestOpen) {
+        ServerLootReceived.SourceType sourceType = sourceTypeFor(preFired.getScriptId());
+        if (sourceType == null) {
             return;
         }
 
-        ServerLootReceived.SourceType sourceType = sourceTypeFor(preFired.getScriptId());
-        if (sourceType == null) {
+        if (lootKeyChestOpen) {
+            diagnosticsLog.count("loot.ignored_while_loot_key_chest_open");
             return;
         }
 
@@ -158,6 +159,8 @@ public class ServerLootSubscriber {
         int quantity = (int) arguments[4];
 
         if (quantity <= 0) {
+            diagnosticsLog.write("LOOT", "ignored non-positive quantity: script=" + preFired.getScriptId()
+                    + " source=" + sourceId + " item=" + itemId + " qty=" + quantity);
             return;
         }
 
@@ -185,14 +188,24 @@ public class ServerLootSubscriber {
 
         ServerLootReceived event = new ServerLootReceived(
                 pendingSourceType, pendingSourceId, new ArrayList<>(pendingItems));
+        int eventId = pendingEventId;
         clearPending();
 
+        // Only npc loot has been seen arriving this way. The other three scripts
+        // are written to the diagnostics log but kept away from valuable drops
+        // and quantities until a session shows what they report: several of
+        // their sources also have a reward interface, which would count twice.
+        boolean published = event.getSourceType() == ServerLootReceived.SourceType.NPC;
+
         if (diagnosticsLog.isEnabled()) {
-            diagnosticsLog.write("LOOT", describe(event));
+            diagnosticsLog.write("LOOT", describe(event) + "  event_id=" + eventId
+                    + (published ? "" : "  (not published: unverified source type)"));
             diagnosticsLog.count("loot." + event.getSourceType().name().toLowerCase());
         }
 
-        eventBus.post(event);
+        if (published) {
+            eventBus.post(event);
+        }
     }
 
     private void clearPending() {
@@ -214,6 +227,9 @@ public class ServerLootSubscriber {
         }
 
         checkedFeed = true;
+
+        diagnosticsLog.write("LOOT", "feed check: loottracker_disabled="
+                + client.getVarbitValue(VarbitID.OPTION_LOOTTRACKER_DISABLED));
 
         if (client.getVarbitValue(VarbitID.OPTION_LOOTTRACKER_DISABLED) != 1) {
             return;

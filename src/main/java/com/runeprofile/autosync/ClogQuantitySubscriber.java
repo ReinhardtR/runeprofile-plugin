@@ -73,6 +73,7 @@ public class ClogQuantitySubscriber {
         Manifest manifest = manifestService.getManifest();
         if (manifest == null || !manifest.isItemQuantityDeltasEnabled()) {
             diagnosticsLog.count("clog.skipped_feature_off");
+            writeSkipped(event, manifest, manifest == null ? "no manifest loaded" : "feature off in manifest");
             return;
         }
 
@@ -81,6 +82,7 @@ public class ClogQuantitySubscriber {
         Set<Integer> collectionLogItemIds = manifest.getCollectionLogItemIds();
         if (collectionLogItemIds.isEmpty()) {
             diagnosticsLog.count("clog.skipped_no_item_ids");
+            writeSkipped(event, manifest, "manifest has no collection log item ids");
             return;
         }
 
@@ -89,6 +91,7 @@ public class ClogQuantitySubscriber {
         for (ItemStack itemStack : event.getItems()) {
             Integer itemId = unnotedItemId(itemStack.getId());
             if (itemId == null || !collectionLogItemIds.contains(itemId)) {
+                diagnosticsLog.count("clog.loot_items_not_in_log");
                 continue;
             }
 
@@ -97,9 +100,11 @@ public class ClogQuantitySubscriber {
             diagnosticsLog.count("clog.items_recorded");
 
             if (diagnosticsLog.isEnabled()) {
-                diagnosticsLog.write("CLOG", "+" + itemStack.getQuantity() + " " + itemId
+                diagnosticsLog.write("CLOGDELTA", "+" + itemStack.getQuantity() + " " + itemId
                         + " " + itemName(itemId)
-                        + " (pending items=" + playerDataService.getPendingItemDeltaCount() + ")");
+                        + (itemId != itemStack.getId() ? " (looted as noted " + itemStack.getId() + ")" : "")
+                        + " from=" + event.getSourceType() + ":" + event.getSourceId()
+                        + " pending=" + playerDataService.getPendingItemDeltas());
             }
         }
 
@@ -108,6 +113,35 @@ public class ClogQuantitySubscriber {
         }
 
         autoSyncScheduler.startRapidSync("server-loot");
+    }
+
+    /**
+     * Says what would have been recorded had the feature been on, so a session
+     * against a backend that has it off still shows what the loot feed offers.
+     */
+    private void writeSkipped(ServerLootReceived event, @Nullable Manifest manifest, String reason) {
+        if (!diagnosticsLog.isEnabled()) {
+            return;
+        }
+
+        Set<Integer> collectionLogItemIds = manifest != null ? manifest.getCollectionLogItemIds() : null;
+        StringBuilder builder = new StringBuilder("skipped (" + reason + ") from="
+                + event.getSourceType() + ":" + event.getSourceId());
+
+        for (ItemStack itemStack : event.getItems()) {
+            Integer itemId = unnotedItemId(itemStack.getId());
+            if (itemId == null) {
+                continue;
+            }
+            if (collectionLogItemIds == null || collectionLogItemIds.isEmpty()) {
+                builder.append("  ").append(itemId).append(' ').append(itemName(itemId))
+                        .append(" x").append(itemStack.getQuantity()).append(" (log membership unknown)");
+            } else if (collectionLogItemIds.contains(itemId)) {
+                builder.append("  would +").append(itemStack.getQuantity()).append(' ')
+                        .append(itemId).append(' ').append(itemName(itemId));
+            }
+        }
+        diagnosticsLog.write("CLOGDELTA", builder.toString());
     }
 
     /**

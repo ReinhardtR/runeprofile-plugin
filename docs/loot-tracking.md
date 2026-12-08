@@ -34,10 +34,14 @@ when the event id changes or the tick ends.
 | 7196 | obj | Never observed firing |
 | 7198 | event | Never observed firing |
 
-All four are hooked, but **in practice this is npc loot only**. A Theatre of
-Blood chest produced no script call at all during testing, which matches
-RuneLite's own loot tracker: it reads raid chests from their interfaces and uses
-the server feed exclusively for npcs. No plugin on GitHub consumes 7194/7196/7198.
+All four are hooked and written to the diagnostics log, but **only npc loot is
+published** to the consumers. A Theatre of Blood chest produced no script call
+during testing, which matches RuneLite's own loot tracker: it reads raid chests
+from their interfaces and uses the server feed exclusively for npcs. The game's
+own source list for script 7198 does name Barrows, Chambers of Xeric, Theatre of
+Blood, Wintertodt and Tempoross, so if those ever do arrive they would count
+twice next to the reward interfaces below. They stay unpublished until a
+session's log shows what they report.
 
 Two properties worth knowing:
 
@@ -189,21 +193,32 @@ Given a wrong clog delta self-heals and a wrong valuable drop is a permanent
 Discord message, these sources should feed collection log quantities first and
 valuable drops only once the telemetry looks clean.
 
+## New items from the last-obtained varps
+
+`CollectionLastItemSubscriber` reads the twelve "last obtained" item varps
+(`COLLECTION_OVERVIEW_LAST_ITEM0..11`, each with the day it was obtained) that
+the game keeps for the collection log overview. Compared with the chat message
+and popup it gives the item id instead of a name, does not depend on either
+notification setting, and still lists items obtained while the plugin was not
+running, which are picked up at the next login from a per-profile baseline.
+
+Other Plugin Hub plugins read these varps this way, but it is unverified here,
+so the manifest flag `newItemVarpsEnabled` (default off) decides whether a new
+entry is credited. With it off the subscriber only writes what it would have
+done to the diagnostics log. Nothing is read while another player's log is open
+through a POH adventure log, and more than six new entries at once is treated
+as the list being replaced rather than as drops.
+
+## Syncing only what changed
+
+`PlayerDataService` remembers the quantities this session has synced. A
+collection log open only triggers a sync when the transmit differs from them,
+and an acknowledged delta moves the remembered quantity with it, so an increase
+the server already applied does not cause a second sync when the log is opened.
+
 ## Diagnostics
 
-A development-only log at `.runelite/runeprofile/diagnostics.txt`, active only
-when assertions are enabled (`DevMode`), so it cannot ship switched on. One line
-per loot event rather than per item, counters for anything repetitive, a rolled
-up summary every 30 minutes and on shutdown, 1 MB rotation.
-
-```
-23:07:52  LOOT     npc "Zulrah"  12934 Zulrah's scales x299
-23:07:52  CLOG     +1 12921 Tanzanite fang (pending items=1)
-23:07:55  DROP     12921 Tanzanite fang x1 value=2841000
-23:07:58  SYNC     ok (server-loot) items=0 deltas=1
-23:34:11  SUMMARY  (periodic) clog.items_recorded=4 loot.npc=61 sync.ok=3
-```
-
-`CLOGTX` lines carry the collection log transmit's third script argument, which
-the game's own transmit script never reads — logged in case the server sends the
-per-item cap there.
+A development-only log of everything seen and done around loot and the
+collection log, one file per client start under
+`.runelite/runeprofile/diagnostics/`. See [diagnostics.md](diagnostics.md) for
+the line categories and the open questions each one answers.

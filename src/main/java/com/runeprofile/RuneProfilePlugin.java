@@ -8,7 +8,10 @@ import com.runeprofile.data.PlayerData;
 import com.runeprofile.data.UpdateProfileResult;
 import com.runeprofile.data.activities.Activity;
 import com.runeprofile.data.activities.ActivityData;
+import com.runeprofile.diagnostics.DiagnosticsProbe;
 import com.runeprofile.events.ProfileCreated;
+import com.runeprofile.events.ProfileUpdated;
+import com.runeprofile.pluginmessage.CollectionLogPluginMessage;
 import com.runeprofile.events.ProfileDeleted;
 import com.runeprofile.ui.*;
 import com.runeprofile.utils.DiagnosticsLog;
@@ -105,6 +108,12 @@ public class RuneProfilePlugin extends Plugin {
     private DiagnosticsLog diagnosticsLog;
 
     @Inject
+    private DiagnosticsProbe diagnosticsProbe;
+
+    @Inject
+    private CollectionLastItemSubscriber collectionLastItemSubscriber;
+
+    @Inject
     private ManualUpdateButtonManager manualUpdateButtonManager;
 
     @Inject
@@ -124,6 +133,9 @@ public class RuneProfilePlugin extends Plugin {
 
     @Inject
     private ModelDumpCommand modelDumpCommand;
+
+    @Inject
+    private CollectionLogPluginMessage collectionLogPluginMessage;
 
     private RuneProfilePanel runeProfilePanel;
 
@@ -150,6 +162,7 @@ public class RuneProfilePlugin extends Plugin {
 
         diagnosticsLog.startUp();
         diagnosticsLog.sessionStart();
+        diagnosticsProbe.startUp();
 
         manifestService.startUp();
         playerDataService.startUp();
@@ -162,6 +175,7 @@ public class RuneProfilePlugin extends Plugin {
         clogQuantitySubscriber.startUp();
         collectionLogWidgetSubscriber.startUp();
         collectionNotificationSubscriber.startUp();
+        collectionLastItemSubscriber.startUp();
         rsnChangeSubscriber.startUp();
         skillSubscriber.startUp();
         questCompletedSubscriber.startUp();
@@ -175,6 +189,7 @@ public class RuneProfilePlugin extends Plugin {
         collectionLogCommand.startUp();
         commandSuggestionOverlay.startUp();
         modelDumpCommand.startUp();
+        collectionLogPluginMessage.startUp();
     }
 
     @Override
@@ -192,6 +207,7 @@ public class RuneProfilePlugin extends Plugin {
         clogQuantitySubscriber.shutDown();
         collectionLogWidgetSubscriber.shutDown();
         collectionNotificationSubscriber.shutDown();
+        collectionLastItemSubscriber.shutDown();
         rsnChangeSubscriber.shutDown();
         skillSubscriber.shutDown();
         questCompletedSubscriber.shutDown();
@@ -205,7 +221,9 @@ public class RuneProfilePlugin extends Plugin {
         collectionLogCommand.shutDown();
         commandSuggestionOverlay.shutDown();
         modelDumpCommand.shutDown();
+        collectionLogPluginMessage.shutDown();
 
+        diagnosticsProbe.shutDown();
         diagnosticsLog.shutDown();
     }
 
@@ -243,6 +261,8 @@ public class RuneProfilePlugin extends Plugin {
 
         // Remembered so a successful sync only clears the data it actually sent
         final AtomicReference<PlayerData> sentData = new AtomicReference<>();
+        final long startedAt = System.currentTimeMillis();
+        diagnosticsLog.write("SYNC", "start (" + eventSource + ") auto=" + isAutoSync);
 
         return playerDataService.getPlayerDataAsync().thenCompose((data) -> {
                     // sanity check: a player reported syncs going through on invalid worlds
@@ -252,6 +272,8 @@ public class RuneProfilePlugin extends Plugin {
                     sentData.set(data);
                     return runeProfileApiClient.updateProfileAsync(data, eventSource)
                             .thenApply((result) -> {
+                                playerDataService.markItemsSynced(data.getItems());
+                                playerDataService.markItemDeltasSynced(data.getItemDeltas());
                                 if (result != null && result.isCreated()) {
                                     onProfileCreated(data.getId());
                                 }
@@ -271,7 +293,9 @@ public class RuneProfilePlugin extends Plugin {
                         // pending pile for the next sync rather than be lost
                         playerDataService.restoreItemDeltas(sentData.get());
 
-                        diagnosticsLog.write("SYNC", "failed (" + eventSource + "): " + errorMessage);
+                        diagnosticsLog.write("SYNC", "failed (" + eventSource + ") after "
+                                + (System.currentTimeMillis() - startedAt) + "ms: " + errorMessage
+                                + " cause=" + ex);
                         diagnosticsLog.count("sync.failed");
 
                         if (!isAutoSync) {
@@ -291,14 +315,17 @@ public class RuneProfilePlugin extends Plugin {
 
                     PlayerData data = sentData.get();
                     if (diagnosticsLog.isEnabled() && data != null) {
-                        diagnosticsLog.write("SYNC", "ok (" + eventSource + ") items=" + data.getItems().size()
-                                + " deltas=" + data.getItemDeltas().size());
+                        diagnosticsLog.write("SYNC", "ok (" + eventSource + ") after "
+                                + (System.currentTimeMillis() - startedAt) + "ms items=" + data.getItems().size()
+                                + " deltas=" + data.getItemDeltas().size()
+                                + " follow_up=" + followUpRequested);
                     }
                     diagnosticsLog.count("sync.ok");
 
                     // Only drops what this sync sent — anything obtained while it
                     // was in flight stays pending for the next one
                     playerDataService.clearSentData(data);
+                    eventBus.post(new ProfileUpdated());
 
                     if (followUpRequested) {
                         log.debug("Running the sync that was skipped while this one was in progress");

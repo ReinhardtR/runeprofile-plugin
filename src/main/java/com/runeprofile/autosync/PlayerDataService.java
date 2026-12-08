@@ -1,9 +1,12 @@
 package com.runeprofile.autosync;
 
+import com.google.gson.Gson;
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.data.*;
+import com.runeprofile.events.ProfileDeleted;
 import com.runeprofile.modelexporter.GlbExporter;
 import com.runeprofile.utils.AccountHash;
+import com.runeprofile.utils.DiagnosticsLog;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
 import net.runelite.api.clan.*;
@@ -39,10 +42,19 @@ public class PlayerDataService {
     private ClientThread clientThread;
 
     @Inject
+    private Gson gson;
+
+    @Inject
     private RuneProfileConfig config;
 
     @Inject
     private ManifestService manifestService;
+
+    @Inject
+    private BossRecordsService bossRecordsService;
+
+    @Inject
+    private DiagnosticsLog diagnosticsLog;
 
     // Clog items are not available through the client API, so we store them manually on clog open or item collection.
     // See: CollectionLogWidgetSubscriber and CollectionNotificationSubscriber
@@ -57,6 +69,9 @@ public class PlayerDataService {
     // Quantity increases seen since the last successful sync, keyed by item id.
     // See: ClogQuantitySubscriber
     private final Map<Integer, Integer> pendingItemDeltas = new ConcurrentHashMap<>();
+
+    // items sent by this session's syncs
+    private final Map<Integer, Integer> syncedItems = new ConcurrentHashMap<>();
 
     public void startUp() {
         eventBus.register(this);
@@ -75,6 +90,12 @@ public class PlayerDataService {
     public void onRuneScapeProfileChanged(RuneScapeProfileChanged event) {
         log.debug("RuneScape Profile changed to {}, resetting player data service", event.getNewProfile());
         reset();
+        syncedItems.clear();
+    }
+
+    @Subscribe
+    public void onProfileDeleted(ProfileDeleted event) {
+        syncedItems.clear();
     }
 
     /** Records an authoritative quantity, as read from a collection log transmit. */
@@ -90,6 +111,51 @@ public class PlayerDataService {
      */
     public void storeNewItem(int itemId) {
         newItemIds.add(itemId);
+    }
+
+    public boolean hasUnsyncedItems() {
+        for (Map.Entry<Integer, Integer> item : clogItems.entrySet()) {
+            if (!item.getValue().equals(syncedItems.get(item.getKey()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void markItemsSynced(Map<Integer, Integer> items) {
+        syncedItems.putAll(items);
+    }
+
+    /**
+     * The server added these to its stored quantities, so the quantities this
+     * session believes it holds move with them. Otherwise the next collection
+     * log open would see a difference and sync numbers the server already has.
+     */
+    public void markItemDeltasSynced(Map<Integer, Integer> deltas) {
+        for (Map.Entry<Integer, Integer> delta : deltas.entrySet()) {
+            syncedItems.computeIfPresent(delta.getKey(), (id, quantity) -> quantity + delta.getValue());
+        }
+    }
+
+    /** The quantities read from collection log transmits and not yet synced. */
+    public Map<Integer, Integer> getStoredItems() {
+        return new HashMap<>(clogItems);
+    }
+
+    /**
+     * What this session expects the collection log to hold for each item it has
+     * synced: the synced quantity plus increases still waiting to be sent.
+     */
+    public Map<Integer, Integer> getExpectedItems() {
+        Map<Integer, Integer> expected = new HashMap<>(syncedItems);
+        for (Map.Entry<Integer, Integer> delta : pendingItemDeltas.entrySet()) {
+            expected.computeIfPresent(delta.getKey(), (id, quantity) -> quantity + delta.getValue());
+        }
+        return expected;
+    }
+
+    public Map<Integer, Integer> getPendingItemDeltas() {
+        return new HashMap<>(pendingItemDeltas);
     }
 
     public void clearItems() {
@@ -203,11 +269,17 @@ public class PlayerDataService {
         playerData.setAccountType(client.getVarbitValue(VarbitID.IRONMAN));
         playerData.setClan(getPlayerClanData(player));
         playerData.setGroupName(getPlayerGroupName());
+        playerData.setGimGroupSize(client.getVarbitValue(VarbitID.GIM_GROUPSIZE));
+        playerData.setHardcoreMain(client.getVarbitValue(VarbitID.HC_MAIN));
 
         collectSkills(playerData);
         collectQuests(playerData, manifest);
         collectCombatAchievementVarps(playerData, manifest);
         collectAchievementDiaryTiers(playerData);
+
+        BossRecords bossRecords = bossRecordsService.collect();
+        playerData.setKillCounts(bossRecords.getKillCounts());
+        playerData.setPersonalBests(bossRecords.getPersonalBests());
 
         // Unlike the rest, clog items are accumulated as the player sees them
         // rather than read from the client here.
@@ -227,6 +299,9 @@ public class PlayerDataService {
     private void collectItems(PlayerData playerData) {
         Map<Integer, Integer> items = new HashMap<>(clogItems);
         Map<Integer, Integer> deltas = drainItemDeltas();
+        StringBuilder resolved = diagnosticsLog.isEnabled() ? new StringBuilder() : null;
+        int storedCount = items.size();
+        int drainedCount = deltas.size();
 
         for (Integer newItemId : newItemIds) {
             if (items.containsKey(newItemId)) {
@@ -236,6 +311,10 @@ public class PlayerDataService {
 
             Integer delta = deltas.remove(newItemId);
             int quantity = delta != null ? Math.max(1, delta) : 1;
+            if (resolved != null) {
+                resolved.append(" new:").append(newItemId).append('=').append(quantity)
+                        .append(delta != null ? "(looted)" : "(no loot seen)");
+            }
             items.put(newItemId, quantity);
             clogItems.put(newItemId, quantity);
         }
@@ -248,6 +327,10 @@ public class PlayerDataService {
             }
 
             int combined = known + delta.getValue();
+            if (resolved != null) {
+                resolved.append(" folded:").append(delta.getKey()).append('=').append(known)
+                        .append('+').append(delta.getValue());
+            }
             items.put(delta.getKey(), combined);
             // Stored as well, so a failed sync keeps the knowledge and a later
             // one does not fold the same delta onto a stale count
@@ -257,6 +340,13 @@ public class PlayerDataService {
 
         playerData.setItems(items);
         playerData.setItemDeltas(deltas);
+
+        if (resolved != null) {
+            diagnosticsLog.write("PAYLOAD", "items=" + items.size() + " (stored=" + storedCount
+                    + " new=" + newItemIds.size() + ") deltas_drained=" + drainedCount
+                    + " deltas_sent=" + deltas + resolved
+                    + (items.size() <= 40 ? " items_sent=" + items : ""));
+        }
     }
 
     private void collectSkills(PlayerData playerData) {
@@ -351,7 +441,7 @@ public class PlayerDataService {
 
             byte[] modelBytes = null;
             try {
-                modelBytes = GlbExporter.toBytes(client, model, "player");
+                modelBytes = GlbExporter.toBytes(gson, client, model, "player");
             } catch (IOException e) {
                 dataFuture.completeExceptionally(e);
                 return;
@@ -363,7 +453,7 @@ public class PlayerDataService {
             byte[] petModelBytes = null;
             if (petModel != null) {
                 try {
-                    petModelBytes = GlbExporter.toBytes(client, petModel, "pet");
+                    petModelBytes = GlbExporter.toBytes(gson, client, petModel, "pet");
                 } catch (IOException e) {
                     dataFuture.completeExceptionally(e);
                     return;

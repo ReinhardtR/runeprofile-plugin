@@ -3,16 +3,24 @@ package com.runeprofile.ui;
 import com.runeprofile.RuneProfileApiClient;
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
+import com.runeprofile.autosync.BossRecordsService;
+import com.runeprofile.data.BossRecords;
+import com.runeprofile.data.CollectionLogCounter;
 import com.runeprofile.data.CollectionLogItem;
 import com.runeprofile.data.CollectionLogPage;
+import com.runeprofile.utils.AccountHash;
+import com.runeprofile.utils.PlayerState;
 import com.runeprofile.utils.Utils;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.chat.ChatColorType;
 import net.runelite.client.chat.ChatCommandManager;
+import net.runelite.client.chat.ChatMessageBuilder;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ChatInput;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.util.ImageUtil;
@@ -24,6 +32,9 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -51,15 +62,32 @@ public class CollectionLogCommand {
     @Inject
     private RuneProfileApiClient runeProfileApiClient;
 
+    @Inject
+    private BossRecordsService bossRecordsService;
+
+    static final String GAP = "  ";
+
+    private static final long SUBMIT_TIMEOUT_SECONDS = 3;
+
+    private static final long RETRY_AFTER_FAILURE_MILLIS = TimeUnit.MINUTES.toMillis(1);
+
+    private volatile BossRecords lastSubmittedRecords;
+
+    private volatile CompletableFuture<Void> submitInFlight;
+
+    private volatile long lastFailedSubmitMillis;
+
     private final Map<Integer, Integer> loadedItemIcons = new HashMap<>();
     private final String COLLECTION_LOG_COMMAND = "!log";
-    private final Pattern COLLECTION_LOG_COMMAND_PATTERN = Pattern.compile("^(" + COLLECTION_LOG_COMMAND + ")\\s+([a-zA-Z]+(?: [a-zA-Z]+)*)$", Pattern.CASE_INSENSITIVE);
+    // Any page text is accepted; the API matches it against page names and aliases, so names
+    // with apostrophes, brackets or letters like "æ" (Prison of Ræun) aren't rejected here.
+    private final Pattern COLLECTION_LOG_COMMAND_PATTERN = Pattern.compile("^(" + COLLECTION_LOG_COMMAND + ")\\s+(\\S.*?)\\s*$", Pattern.CASE_INSENSITIVE);
 
     public void startUp() {
         eventBus.register(this);
 
         if (config.enableLogCommand()) {
-            chatCommandManager.registerCommand(COLLECTION_LOG_COMMAND, this::executeLogCommand);
+            chatCommandManager.registerCommand(COLLECTION_LOG_COMMAND, this::executeLogCommand, this::submitBossRecords);
         }
     }
 
@@ -74,10 +102,61 @@ public class CollectionLogCommand {
         if (!event.getGroup().equals(RuneProfilePlugin.CONFIG_GROUP)) return;
 
         if (config.enableLogCommand()) {
-            chatCommandManager.registerCommand(COLLECTION_LOG_COMMAND, this::executeLogCommand);
+            chatCommandManager.registerCommand(COLLECTION_LOG_COMMAND, this::executeLogCommand, this::submitBossRecords);
         } else {
             chatCommandManager.unregisterCommand(COLLECTION_LOG_COMMAND);
         }
+    }
+
+    // Uploads the sender's kill counts before their "!log" goes out, so lookups see fresh values.
+    private boolean submitBossRecords(ChatInput chatInput, String message) {
+        if (!COLLECTION_LOG_COMMAND_PATTERN.matcher(message).matches()) {
+            return false;
+        }
+
+        // other world types keep separate Chat Commands values
+        if (!PlayerState.isValidPlayerState(client)) {
+            return false;
+        }
+
+        String accountHash = AccountHash.getHashed(client);
+        if (accountHash == null) {
+            return false;
+        }
+
+        CompletableFuture<Void> inFlight = submitInFlight;
+        if (inFlight != null && !inFlight.isDone()) {
+            holdUntil(chatInput, inFlight);
+            return true;
+        }
+
+        if (System.currentTimeMillis() - lastFailedSubmitMillis < RETRY_AFTER_FAILURE_MILLIS) {
+            return false;
+        }
+
+        BossRecords records = bossRecordsService.collect();
+        if (records.isEmpty() || Objects.equals(records, lastSubmittedRecords)) {
+            return false;
+        }
+
+        CompletableFuture<Void> submit = runeProfileApiClient.updateBossRecordsAsync(accountHash, records);
+        submitInFlight = submit;
+        submit.whenComplete((result, ex) -> {
+            if (ex != null) {
+                log.debug("Failed to submit boss records for !log", ex);
+                lastFailedSubmitMillis = System.currentTimeMillis();
+            } else {
+                lastSubmittedRecords = records;
+            }
+        });
+        holdUntil(chatInput, submit);
+        return true;
+    }
+
+    private static void holdUntil(ChatInput chatInput, CompletableFuture<Void> upload) {
+        upload.copy()
+                .orTimeout(SUBMIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .whenComplete((result, ex) -> chatInput.resume());
     }
 
     private void executeLogCommand(ChatMessage chatMessage, String message) {
@@ -124,42 +203,66 @@ public class CollectionLogCommand {
                 loadPageIcons(page);
 
                 List<CollectionLogItem> items = page.getItems();
-                StringBuilder itemBuilder = new StringBuilder();
+                int obtainedItemsCount = (int) items.stream().filter(item -> item.getQuantity() > 0).count();
+                int totalItemsCount = items.size();
+                int missingItemsCount = totalItemsCount - obtainedItemsCount;
+
+                ChatMessageBuilder reply = new ChatMessageBuilder()
+                        .append(ChatColorType.HIGHLIGHT)
+                        .append(page.getName())
+                        .append(ChatColorType.NORMAL);
+                if (!showMissing) {
+                    reply.append(" (" + obtainedItemsCount + "/" + totalItemsCount + ")");
+                } else if (missingItemsCount == 0) {
+                    reply.append(" - completed (" + totalItemsCount + "/" + totalItemsCount + ")");
+                } else {
+                    reply.append(" - missing (" + missingItemsCount + "/" + totalItemsCount + ")");
+                }
+
+                appendCounters(reply, page.getChatCounters());
+
                 for (CollectionLogItem item : items) {
                     // Obtained view keeps items with quantity > 0; missing view keeps quantity < 1.
                     if (showMissing ? item.getQuantity() >= 1 : item.getQuantity() < 1) continue;
 
-                    String itemString = "<img=" + loadedItemIcons.get(item.getId()) + ">";
+                    reply.append(ChatColorType.NORMAL).append(GAP);
 
-                    if (config.enableExtendedItemNames()) {
-                        String itemName = itemManager.getItemComposition(item.getId()).getName();
-                        itemString += " " + itemName + " ";
+                    reply.img(loadedItemIcons.get(item.getId()));
+                    boolean named = config.enableExtendedItemNames();
+                    if (named) {
+                        reply.append(" " + itemManager.getItemComposition(item.getId()).getName());
                     }
-
                     if (item.getQuantity() > 1) {
-                        itemString += "x" + item.getQuantity();
+                        reply.append((named ? " x" : "x") + item.getQuantity());
                     }
-                    itemString += "  ";
-                    itemBuilder.append(itemString);
                 }
 
-                int obtainedItemsCount = (int) items.stream().filter(item -> item.getQuantity() > 0).count();
-                int totalItemsCount = items.size();
-
-                final String replacementMessage;
-                if (showMissing) {
-                    int missingItemsCount = totalItemsCount - obtainedItemsCount;
-                    if (missingItemsCount == 0) {
-                        replacementMessage = page.getName() + " - completed (" + totalItemsCount + "/" + totalItemsCount + ")";
-                    } else {
-                        replacementMessage = page.getName() + " - missing (" + missingItemsCount + "/" + totalItemsCount + ") : " + itemBuilder;
-                    }
-                } else {
-                    replacementMessage = page.getName() + " " + "(" + obtainedItemsCount + "/" + totalItemsCount + ")" + " : " + itemBuilder;
-                }
+                final String replacementMessage = reply.build();
                 updateChatMessage(chatMessage, replacementMessage);
             });
         });
+    }
+
+    static void appendCounters(ChatMessageBuilder builder, List<CollectionLogCounter> counters) {
+        if (counters == null) {
+            return;
+        }
+
+        for (CollectionLogCounter counter : counters) {
+            Double value = counter.getValue();
+            if (value == null || counter.isPersonalBest()) continue;
+
+            builder.append(ChatColorType.NORMAL)
+                    .append(GAP + counter.getDisplayLabel() + ": ")
+                    .append(ChatColorType.HIGHLIGHT)
+                    .append(String.format("%,d", value.longValue()));
+        }
+    }
+
+    static String formatCounters(List<CollectionLogCounter> counters) {
+        ChatMessageBuilder builder = new ChatMessageBuilder();
+        appendCounters(builder, counters);
+        return builder.build();
     }
 
     private void loadPageIcons(CollectionLogPage page) {
