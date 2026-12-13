@@ -3,6 +3,7 @@ package com.runeprofile.autosync;
 import com.google.gson.Gson;
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.data.*;
+import com.runeprofile.diagnostics.ShadowMode;
 import com.runeprofile.events.ProfileDeleted;
 import com.runeprofile.modelexporter.GlbExporter;
 import com.runeprofile.utils.AccountHash;
@@ -70,6 +71,10 @@ public class PlayerDataService {
     // See: ClogQuantitySubscriber
     private final Map<Integer, Integer> pendingItemDeltas = new ConcurrentHashMap<>();
 
+    // Diagnostics only: the quantities the last full collection log transmit
+    // reported, which loot seen since is measured against.
+    private final Map<Integer, Integer> lastTransmitItems = new ConcurrentHashMap<>();
+
     // items sent by this session's syncs
     private final Map<Integer, Integer> syncedItems = new ConcurrentHashMap<>();
 
@@ -83,7 +88,9 @@ public class PlayerDataService {
 
     public void reset() {
         clearItems();
-        pendingItemDeltas.clear();
+        if (!ShadowMode.ACTIVE) {
+            pendingItemDeltas.clear();
+        }
     }
 
     @Subscribe
@@ -91,6 +98,8 @@ public class PlayerDataService {
         log.debug("RuneScape Profile changed to {}, resetting player data service", event.getNewProfile());
         reset();
         syncedItems.clear();
+        pendingItemDeltas.clear();
+        lastTransmitItems.clear();
     }
 
     @Subscribe
@@ -154,6 +163,11 @@ public class PlayerDataService {
         return expected;
     }
 
+    /** The quantities the previous full transmit reported; empty before the first one. */
+    public Map<Integer, Integer> getLastTransmitItems() {
+        return new HashMap<>(lastTransmitItems);
+    }
+
     public Map<Integer, Integer> getPendingItemDeltas() {
         return new HashMap<>(pendingItemDeltas);
     }
@@ -169,6 +183,8 @@ public class PlayerDataService {
      * already included in it or would double count on top of it.
      */
     public void onCollectionLogTransmitted() {
+        lastTransmitItems.clear();
+        lastTransmitItems.putAll(clogItems);
         newItemIds.clear();
         pendingItemDeltas.clear();
     }
@@ -249,6 +265,12 @@ public class PlayerDataService {
         clientThread.invokeLater(() -> {
             // The future must always complete: a caller holding the sync lock
             // would otherwise never release it (e.g. logging out mid-build)
+            if (ShadowMode.ACTIVE) {
+                // As released: nothing is caught here
+                playerDataFuture.complete(buildPlayerData());
+                return;
+            }
+
             try {
                 playerDataFuture.complete(buildPlayerData());
             } catch (Exception e) {
@@ -297,6 +319,21 @@ public class PlayerDataService {
      * See docs/loot-tracking.md.
      */
     private void collectItems(PlayerData playerData) {
+        if (ShadowMode.ACTIVE) {
+            // Exactly what the released plugin sends: the stored quantities and
+            // no deltas field at all (null is left out of the JSON)
+            Map<Integer, Integer> released = new HashMap<>(clogItems);
+            playerData.setItems(released);
+            playerData.setItemDeltas(null);
+
+            if (diagnosticsLog.isEnabled()) {
+                diagnosticsLog.write("PAYLOAD", "as released: items=" + released.size()
+                        + (released.size() <= 40 ? " items_sent=" + released : "")
+                        + " | not sent, loot seen since the last transmit=" + pendingItemDeltas);
+            }
+            return;
+        }
+
         Map<Integer, Integer> items = new HashMap<>(clogItems);
         Map<Integer, Integer> deltas = drainItemDeltas();
         StringBuilder resolved = diagnosticsLog.isEnabled() ? new StringBuilder() : null;

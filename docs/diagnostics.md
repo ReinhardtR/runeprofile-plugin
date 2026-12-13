@@ -37,7 +37,7 @@ change.
 | `CLOGSCRIPT`, `NOTIFY` | probe | Collection log interface scripts and the popup notification scripts, with arguments and the popup's two texts |
 | `CLOGPAGE`, `CLOGINV` | probe | After a page is drawn: its header text, the three count varps and two personal best varps; and the page's obtained items with quantities |
 | `CLOGTX` | `CollectionLogWidgetSubscriber` | A full transmit: every `id:qty:arg3` the server sent, then a summary with how long it took and how the obtained count compares with the `COLLECTION_COUNT` varp |
-| `DRIFT` | `CollectionLogWidgetSubscriber` | After a transmit: every item whose real quantity differs from what this session expected (synced quantity plus loot increases). This is the accuracy measure for quantity tracking |
+| `DRIFT` | `CollectionLogWidgetSubscriber` | After a transmit: every item whose quantity changed, or that was looted, since the previous transmit. `exact` means the loot seen matches the change; `gained-with-no-loot-seen`, `looted-but-log-did-not-move`, `loot-overcounts` and `loot-undercounts` are the ways counting from loot goes wrong. This is the accuracy measure for quantity tracking |
 | `CLOGNEW` | `CollectionNotificationSubscriber` | A new item announced by chat or popup: the name, the id it resolved to, and what was done with it |
 | `LASTITEM` | `CollectionLastItemSubscriber` | The last-obtained item varps: the list at login, each change, and what was or would have been credited |
 | `CLOGDELTA` | `ClogQuantitySubscriber` | A quantity increase recorded from loot, or what would have been recorded with the feature off |
@@ -65,5 +65,26 @@ Each needs nothing more than doing the activity once with the dev client running
 | Is the loot feed really silent with the in-game setting off? | Turn off "Loot Tracker - Track loot" in the official client, then kill something | `SNAPSHOT ... loottracker_disabled=1`, `NPCDEATH` with no `LTSCRIPT`, `RL-GROUND` still present |
 | What does a page header's count and personal best look like? | Click through log pages | `CLOGPAGE` |
 
-`DRIFT` compares against quantities synced earlier in the same session, so the
+`DRIFT` compares against the previous transmit in the same session, so the
 first log open after starting the client only sets the baseline.
+
+## Shadow mode
+
+By default the plugin runs in shadow mode (`ShadowMode.ACTIVE`): it sends what
+the released plugin sends, at the same moments, and the new systems only write
+to this log.
+
+| System | Released behaviour that stays | What the new system logs instead of doing |
+| --- | --- | --- |
+| Valuable drops | Sent from RuneLite's loot tracker (`DROP SENT source=runelite ...`) | `DROP not sent (observed only) source=server-feed ...` for the same loot |
+| Log quantities | Only full transmits and new-item notifications are sent | `CLOGDELTA observed ...` per loot event, `PAYLOAD as released ...` per sync, `DRIFT` per transmit |
+| New-item chat line | Ignored unless chat is the only notification style on | `CLOGNEW ... outcome=not-stored-as-released(option=N)` |
+| Last-obtained varps | Not used | `LASTITEM ... would credit` |
+| Overlapping syncs | Allowed | `SYNC overlap` |
+| Loot tracker setting off | No message | `WARN` line only |
+
+Without the manifest's item ids, `CLOGDELTA` keeps every looted item and
+`DRIFT` drops the ones the log never names (`looted_items_not_in_log`).
+
+Start the client with `-Druneprofile.newSystemsLive=true` to let the new
+systems act; the manifest switches still apply then.

@@ -2,6 +2,7 @@ package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.data.Manifest;
+import com.runeprofile.diagnostics.ShadowMode;
 import com.runeprofile.events.ServerLootReceived;
 import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.ItemUtils;
@@ -66,6 +67,11 @@ public class ClogQuantitySubscriber {
 
     @Subscribe
     public void onServerLootReceived(ServerLootReceived event) {
+        if (ShadowMode.ACTIVE) {
+            recordForDiagnostics(event);
+            return;
+        }
+
         if (!isEnabled()) {
             return;
         }
@@ -113,6 +119,49 @@ public class ClogQuantitySubscriber {
         }
 
         autoSyncScheduler.startRapidSync("server-loot");
+    }
+
+    /**
+     * Shadow mode: keeps a running total of what was looted since the last full
+     * transmit, which the next transmit is compared with. Nothing is sent and no
+     * sync is started. Without the manifest's item ids every looted item is
+     * kept, and the transmit itself later shows which of them are log items.
+     */
+    private void recordForDiagnostics(ServerLootReceived event) {
+        if (!diagnosticsLog.isEnabled() || !PlayerState.isValidPlayerState(client)) {
+            return;
+        }
+
+        Manifest manifest = manifestService.getManifest();
+        Set<Integer> collectionLogItemIds = manifest != null ? manifest.getCollectionLogItemIds() : null;
+        boolean membershipKnown = collectionLogItemIds != null && !collectionLogItemIds.isEmpty();
+        boolean liveWouldRecord = membershipKnown && manifest.isItemQuantityDeltasEnabled() && config.autosyncProfile();
+
+        StringBuilder builder = new StringBuilder("observed from=" + event.getSourceType() + ":" + event.getSourceId()
+                + " log_membership=" + (membershipKnown ? "known" : "unknown")
+                + " live_would_send=" + liveWouldRecord);
+
+        for (ItemStack itemStack : event.getItems()) {
+            Integer itemId = unnotedItemId(itemStack.getId());
+            if (itemId == null) {
+                builder.append("  ?").append(itemStack.getId()).append(" x").append(itemStack.getQuantity());
+                continue;
+            }
+            if (membershipKnown && !collectionLogItemIds.contains(itemId)) {
+                diagnosticsLog.count("clog.loot_items_not_in_log");
+                continue;
+            }
+
+            playerDataService.addItemDelta(itemId, itemStack.getQuantity());
+            diagnosticsLog.count("clog.items_observed");
+            builder.append("  +").append(itemStack.getQuantity()).append(' ').append(itemId)
+                    .append(' ').append(itemName(itemId));
+            if (itemId != itemStack.getId()) {
+                builder.append(" (noted ").append(itemStack.getId()).append(')');
+            }
+        }
+
+        diagnosticsLog.write("CLOGDELTA", builder.toString());
     }
 
     /**

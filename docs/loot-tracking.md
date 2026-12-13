@@ -222,3 +222,9 @@ A development-only log of everything seen and done around loot and the
 collection log, one file per client start under
 `.runelite/runeprofile/diagnostics/`. See [diagnostics.md](diagnostics.md) for
 the line categories and the open questions each one answers.
+
+## Shadow mode
+
+Everything above describes the new systems when they are live. By default they
+only observe and log, and the plugin behaves as released: see
+[diagnostics.md](diagnostics.md#shadow-mode).

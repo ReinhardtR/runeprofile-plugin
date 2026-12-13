@@ -9,6 +9,7 @@ import com.runeprofile.data.UpdateProfileResult;
 import com.runeprofile.data.activities.Activity;
 import com.runeprofile.data.activities.ActivityData;
 import com.runeprofile.diagnostics.DiagnosticsProbe;
+import com.runeprofile.diagnostics.ShadowMode;
 import com.runeprofile.events.ProfileCreated;
 import com.runeprofile.events.ProfileUpdated;
 import com.runeprofile.pluginmessage.CollectionLogPluginMessage;
@@ -238,7 +239,13 @@ public class RuneProfilePlugin extends Plugin {
             throw new IllegalStateException("Invalid player state");
         }
 
-        if (!syncInProgress.compareAndSet(false, true)) {
+        boolean alreadyRunning = !syncInProgress.compareAndSet(false, true);
+        if (alreadyRunning && ShadowMode.ACTIVE) {
+            // The released plugin lets these overlap, so this only records it
+            diagnosticsLog.write("SYNC", "overlap: (" + eventSource + ") started while another sync was running"
+                    + " (the new systems would skip it and follow up)");
+            diagnosticsLog.count("sync.overlap");
+        } else if (alreadyRunning) {
             // Whatever this sync would have carried is still pending, so ask for
             // a follow-up rather than dropping it
             syncRequestedWhileRunning.set(true);
@@ -273,7 +280,9 @@ public class RuneProfilePlugin extends Plugin {
                     return runeProfileApiClient.updateProfileAsync(data, eventSource)
                             .thenApply((result) -> {
                                 playerDataService.markItemsSynced(data.getItems());
-                                playerDataService.markItemDeltasSynced(data.getItemDeltas());
+                                if (!ShadowMode.ACTIVE) {
+                                    playerDataService.markItemDeltasSynced(data.getItemDeltas());
+                                }
                                 if (result != null && result.isCreated()) {
                                     onProfileCreated(data.getId());
                                 }
@@ -291,7 +300,9 @@ public class RuneProfilePlugin extends Plugin {
 
                         // Deltas are relative, so they have to go back to the
                         // pending pile for the next sync rather than be lost
-                        playerDataService.restoreItemDeltas(sentData.get());
+                        if (!ShadowMode.ACTIVE) {
+                            playerDataService.restoreItemDeltas(sentData.get());
+                        }
 
                         diagnosticsLog.write("SYNC", "failed (" + eventSource + ") after "
                                 + (System.currentTimeMillis() - startedAt) + "ms: " + errorMessage
@@ -317,14 +328,18 @@ public class RuneProfilePlugin extends Plugin {
                     if (diagnosticsLog.isEnabled() && data != null) {
                         diagnosticsLog.write("SYNC", "ok (" + eventSource + ") after "
                                 + (System.currentTimeMillis() - startedAt) + "ms items=" + data.getItems().size()
-                                + " deltas=" + data.getItemDeltas().size()
+                                + " deltas=" + (data.getItemDeltas() == null ? "none (shadow mode)" : data.getItemDeltas().size())
                                 + " follow_up=" + followUpRequested);
                     }
                     diagnosticsLog.count("sync.ok");
 
                     // Only drops what this sync sent — anything obtained while it
                     // was in flight stays pending for the next one
-                    playerDataService.clearSentData(data);
+                    if (ShadowMode.ACTIVE) {
+                        playerDataService.reset();
+                    } else {
+                        playerDataService.clearSentData(data);
+                    }
                     eventBus.post(new ProfileUpdated());
 
                     if (followUpRequested) {

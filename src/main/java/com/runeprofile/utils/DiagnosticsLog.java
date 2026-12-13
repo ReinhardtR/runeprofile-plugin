@@ -151,6 +151,7 @@ public class DiagnosticsLog {
             return;
         }
         write("SESSION", "start " + LocalDateTime.now().format(DATE_TIME) + " plugin=" + pluginVersion()
+                + " shadow_mode=" + com.runeprofile.diagnostics.ShadowMode.ACTIVE
                 + " java=" + System.getProperty("java.version")
                 + " os=" + System.getProperty("os.name"));
     }

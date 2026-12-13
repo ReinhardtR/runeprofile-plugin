@@ -4,6 +4,7 @@ import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
 import com.runeprofile.data.Manifest;
 import com.runeprofile.data.activities.ValuableDropActivity;
+import com.runeprofile.diagnostics.ShadowMode;
 import com.runeprofile.events.ServerLootReceived;
 import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.ItemUtils;
@@ -15,6 +16,8 @@ import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
+import net.runelite.client.plugins.loottracker.LootReceived;
+import net.runelite.http.api.loottracker.LootRecordType;
 
 import javax.annotation.Nullable;
 import javax.inject.Inject;
@@ -77,10 +80,33 @@ public class ValuableDropSubscriber {
             return;
         }
 
-        handleItemsReceived(event.getItems());
+        handleItemsReceived(event.getItems(), !ShadowMode.ACTIVE,
+                "server-feed " + event.getSourceType() + ":" + event.getSourceId());
     }
 
-    private void handleItemsReceived(Collection<ItemStack> items) {
+    /**
+     * Shadow mode: the released plugin's source, RuneLite's loot tracker. This
+     * is what gets sent; the server feed above is only compared against it.
+     */
+    @Subscribe
+    public void onLootReceived(LootReceived event) {
+        if (!ShadowMode.ACTIVE) {
+            return;
+        }
+
+        if (!isEnabled() || event.getType() == LootRecordType.PLAYER) {
+            return;
+        }
+
+        handleItemsReceived(event.getItems(), true, "runelite " + event.getType() + ":" + event.getName());
+    }
+
+    /**
+     * @param send   false to only write what would have been sent
+     * @param source where the items came from, for the diagnostics log
+     */
+    private void handleItemsReceived(Collection<ItemStack> items, boolean send, String source) {
+        String outcome = send ? "SENT" : "not sent (observed only)";
         List<ValuableDropActivity> valuableDrops = new ArrayList<>();
 
         Manifest manifest = manifestService.getManifest();
@@ -99,19 +125,19 @@ public class ValuableDropSubscriber {
                     valuableDrops.add(new ValuableDropActivity(new ValuableDropActivity.Data(itemId, value)));
                 }
 
-                diagnosticsLog.write("DROP", "valuable " + itemId + " " + item.getName()
+                diagnosticsLog.write("DROP", outcome + " source=" + source + " valuable " + itemId + " " + item.getName()
                         + " x" + itemStack.getQuantity() + " value=" + value + " threshold=" + threshold
                         + " override=" + (valueOverrides != null && valueOverrides.containsKey(itemId))
                         + " manifest_loaded=" + (manifest != null));
-                diagnosticsLog.count("valuable_drops");
+                diagnosticsLog.count(send ? "valuable_drops.sent" : "valuable_drops.observed_only");
             } else if (value >= threshold / 4) {
                 // Near misses show whether the threshold or a price is the reason
-                diagnosticsLog.write("DROP", "below threshold " + itemId + " " + item.getName()
+                diagnosticsLog.write("DROP", "source=" + source + " below threshold " + itemId + " " + item.getName()
                         + " x" + itemStack.getQuantity() + " value=" + value + " threshold=" + threshold);
             }
         }
 
-        if (valuableDrops.isEmpty()) {
+        if (valuableDrops.isEmpty() || !send) {
             return;
         }
 

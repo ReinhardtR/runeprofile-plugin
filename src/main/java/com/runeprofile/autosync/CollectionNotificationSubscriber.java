@@ -3,6 +3,7 @@ package com.runeprofile.autosync;
 import com.google.common.collect.ImmutableSet;
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.diagnostics.DiagnosticsProbe;
+import com.runeprofile.diagnostics.ShadowMode;
 import com.runeprofile.utils.ItemSearcher;
 import com.runeprofile.utils.PlayerState;
 import com.runeprofile.utils.Utils;
@@ -12,6 +13,7 @@ import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.VarClientID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 
@@ -108,7 +110,26 @@ public class CollectionNotificationSubscriber {
         // notification styles, so testing it for 1 silently ignored the message
         // whenever the player had both enabled. The server only sends this
         // message when the setting is on, which makes receiving it the proof.
-        if (chatMessage.getType() != ChatMessageType.GAMEMESSAGE || !isEnabled()) {
+        if (chatMessage.getType() != ChatMessageType.GAMEMESSAGE) {
+            return;
+        }
+
+        if (ShadowMode.ACTIVE) {
+            // As released: the chat line only counts when chat is the one
+            // notification style switched on
+            int option = client.getVarbitValue(VarbitID.OPTION_COLLECTION_NEW_ITEM);
+            if (option != 1) {
+                Matcher ignored = NEW_ITEM_REGEX.matcher(chatMessage.getMessage());
+                if (ignored.find()) {
+                    String name = ignored.group("itemName");
+                    diagnosticsProbe.noteNotificationItem("chat", name, itemSearcher.findItemId(name),
+                            "not-stored-as-released(option=" + option + ")");
+                }
+                return;
+            }
+        }
+
+        if (!isEnabled()) {
             return;
         }
 
@@ -153,7 +174,11 @@ public class CollectionNotificationSubscriber {
             return;
         }
         diagnosticsProbe.noteNotificationItem(via, itemName, itemId, "stored");
-        playerDataService.storeNewItem(itemId);
+        if (ShadowMode.ACTIVE) {
+            playerDataService.storeItem(itemId, 1);
+        } else {
+            playerDataService.storeNewItem(itemId);
+        }
         autoSyncScheduler.startRapidSync("collection-notification");
     }
 }

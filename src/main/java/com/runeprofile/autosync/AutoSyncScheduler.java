@@ -2,6 +2,7 @@ package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
+import com.runeprofile.diagnostics.ShadowMode;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.GameState;
 import net.runelite.api.events.GameStateChanged;
@@ -14,6 +15,7 @@ import javax.inject.Singleton;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Singleton
@@ -161,11 +163,34 @@ public class AutoSyncScheduler {
      * the next sync, so an exception here would end the cycle for the session.
      */
     private void performSync(String eventSource) {
+        if (ShadowMode.ACTIVE) {
+            performSyncAsReleased(eventSource);
+            return;
+        }
+
         log.debug("Syncing profile...");
         try {
             plugin.updateProfileAsync(true, eventSource);
         } catch (Exception e) {
             log.debug("Sync did not start ({}): {}", eventSource, e.getMessage());
+        }
+    }
+
+    // Shadow mode only: the released plugin's own overlap guard
+    private final AtomicBoolean isSyncing = new AtomicBoolean(false);
+
+    /** The released plugin's sync start, kept word for word for shadow mode. */
+    private void performSyncAsReleased(String eventSource) {
+        if (!isSyncing.compareAndSet(false, true)) {
+            log.debug("Sync already in progress, skipping...");
+            return;
+        }
+
+        log.debug("Syncing profile...");
+        try {
+            plugin.updateProfileAsync(true, eventSource);
+        } finally {
+            isSyncing.set(false);
         }
     }
 }

@@ -18,7 +18,9 @@ import net.runelite.client.eventbus.Subscribe;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -67,6 +69,8 @@ public class CollectionLogWidgetSubscriber {
     private int transmitLineItems;
     private final StringBuilder transmitLine = new StringBuilder();
     private final Map<String, Integer> transmitThirdArguments = new TreeMap<>();
+    // Every id the transmit named, including ones reported with quantity 0
+    private final Set<Integer> transmitSeenIds = new HashSet<>();
 
     public void startUp() {
         eventBus.register(this);
@@ -190,6 +194,10 @@ public class CollectionLogWidgetSubscriber {
             transmitStartCycle = client.getGameCycle();
         }
         transmitItemCount++;
+        transmitSeenIds.add(itemId);
+        if (quantity <= 0) {
+            diagnosticsLog.count("clog.transmit_items_with_zero_quantity");
+        }
         transmitThirdArguments.merge(String.valueOf(thirdArgument), 1, Integer::sum);
 
         transmitLine.append(transmitLine.length() > 0 ? " " : "")
@@ -221,7 +229,6 @@ public class CollectionLogWidgetSubscriber {
         flushTransmitLine();
 
         Map<Integer, Integer> transmitted = playerDataService.getStoredItems();
-        Map<Integer, Integer> expected = playerDataService.getExpectedItems();
         int countVarp = client.getVarpValue(VarPlayerID.COLLECTION_COUNT);
 
         diagnosticsLog.write("CLOGTX", "done: script_calls=" + transmitItemCount
@@ -236,40 +243,80 @@ public class CollectionLogWidgetSubscriber {
                 ? transmitThirdArguments.toString() : transmitThirdArguments.size() + " distinct"));
         diagnosticsLog.count("clog.transmits");
 
-        int compared = 0;
-        int wrong = 0;
-        for (Map.Entry<Integer, Integer> item : transmitted.entrySet()) {
-            Integer expectedQuantity = expected.get(item.getKey());
-            if (expectedQuantity == null) {
-                continue;
-            }
-            compared++;
-            if (expectedQuantity.equals(item.getValue())) {
-                continue;
-            }
-
-            int difference = expectedQuantity - item.getValue();
-            diagnosticsLog.count(difference > 0 ? "clog.drift_overcounted" : "clog.drift_undercounted");
-            if (wrong++ < 200) {
-                diagnosticsLog.write("DRIFT", item.getKey() + " " + diagnosticsProbe.itemName(item.getKey())
-                        + " expected=" + expectedQuantity + " actual=" + item.getValue()
-                        + " (" + (difference > 0 ? "over" : "under") + "counted by " + Math.abs(difference) + ")");
-            }
-        }
-
-        int missing = 0;
-        for (Map.Entry<Integer, Integer> item : expected.entrySet()) {
-            if (!transmitted.containsKey(item.getKey()) && missing++ < 50) {
-                diagnosticsLog.write("DRIFT", item.getKey() + " " + diagnosticsProbe.itemName(item.getKey())
-                        + " expected=" + item.getValue() + " actual=absent from the transmit");
-            }
-        }
-
-        diagnosticsLog.write("DRIFT", "summary: compared=" + compared + " wrong=" + wrong + " missing=" + missing
-                + (compared == 0 ? " (nothing synced earlier this session to compare with)" : ""));
+        writeDrift(transmitted);
 
         transmitItemCount = 0;
         transmitThirdArguments.clear();
+        transmitSeenIds.clear();
+    }
+
+    /**
+     * Compares this transmit with the previous one plus everything looted in
+     * between. An item whose quantity moved by exactly what was looted is
+     * right; anything else is a place where counting from loot goes wrong, and
+     * the line says in which direction.
+     */
+    private void writeDrift(Map<Integer, Integer> transmitted) {
+        Map<Integer, Integer> baseline = playerDataService.getLastTransmitItems();
+        Map<Integer, Integer> looted = playerDataService.getPendingItemDeltas();
+
+        if (baseline.isEmpty()) {
+            diagnosticsLog.write("DRIFT", "summary: baseline set from this transmit (" + transmitted.size()
+                    + " items); loot seen before it is not compared: " + looted);
+            return;
+        }
+
+        Set<Integer> itemIds = new HashSet<>(baseline.keySet());
+        itemIds.addAll(transmitted.keySet());
+        itemIds.addAll(looted.keySet());
+
+        int compared = 0;
+        int exact = 0;
+        int wrong = 0;
+        int notLogItems = 0;
+
+        for (Integer itemId : itemIds) {
+            int before = baseline.getOrDefault(itemId, 0);
+            int after = transmitted.getOrDefault(itemId, 0);
+            int lootedQuantity = looted.getOrDefault(itemId, 0);
+            int gained = after - before;
+
+            if (before == 0 && after == 0 && !transmitSeenIds.contains(itemId)) {
+                // Looted, but the log has never named it: not a log item
+                notLogItems++;
+                continue;
+            }
+            if (gained == 0 && lootedQuantity == 0) {
+                continue;
+            }
+
+            compared++;
+            if (gained == lootedQuantity) {
+                exact++;
+                diagnosticsLog.write("DRIFT", "exact " + itemId + " " + diagnosticsProbe.itemName(itemId)
+                        + " before=" + before + " after=" + after + " looted=" + lootedQuantity);
+                continue;
+            }
+
+            wrong++;
+            String kind;
+            if (lootedQuantity == 0) {
+                kind = "gained-with-no-loot-seen";
+            } else if (gained == 0) {
+                kind = "looted-but-log-did-not-move";
+            } else {
+                kind = lootedQuantity > gained ? "loot-overcounts" : "loot-undercounts";
+            }
+            diagnosticsLog.count("clog.drift." + kind);
+            if (wrong <= 300) {
+                diagnosticsLog.write("DRIFT", kind + " " + itemId + " " + diagnosticsProbe.itemName(itemId)
+                        + " before=" + before + " after=" + after + " gained=" + gained
+                        + " looted=" + lootedQuantity + (before == 0 ? " (new item)" : ""));
+            }
+        }
+
+        diagnosticsLog.write("DRIFT", "summary: changed_or_looted=" + compared + " exact=" + exact
+                + " wrong=" + wrong + " looted_items_not_in_log=" + notLogItems);
     }
 
     public void triggerManualSync() {

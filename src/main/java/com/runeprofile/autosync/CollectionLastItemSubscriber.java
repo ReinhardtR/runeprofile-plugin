@@ -4,6 +4,7 @@ import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
 import com.runeprofile.data.Manifest;
 import com.runeprofile.diagnostics.DiagnosticsProbe;
+import com.runeprofile.diagnostics.ShadowMode;
 import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.PlayerState;
 import lombok.extern.slf4j.Slf4j;
@@ -219,7 +220,7 @@ public class CollectionLastItemSubscriber {
 
     private void credit(List<Integer> itemIds, Map<Integer, Integer> list, String reason) {
         Manifest manifest = manifestService.getManifest();
-        boolean featureOn = manifest != null && manifest.isNewItemVarpsEnabled();
+        boolean featureOn = !ShadowMode.ACTIVE && manifest != null && manifest.isNewItemVarpsEnabled();
         boolean allowed = config.autosyncProfile() && PlayerState.isValidPlayerState(client);
 
         for (Integer itemId : itemIds) {
