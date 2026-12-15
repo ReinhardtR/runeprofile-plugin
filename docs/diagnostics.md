@@ -68,6 +68,28 @@ Each needs nothing more than doing the activity once with the dev client running
 `DRIFT` compares against the previous transmit in the same session, so the
 first log open after starting the client only sets the baseline.
 
+## Added for the second run
+
+| Category | What it holds |
+| --- | --- |
+| `CONFIG` | With each login snapshot: the plugin settings and what the manifest offers (threshold, item ids, switches) |
+| `LOOTGAP` | `runelite-only`: loot RuneLite reported with no loot script near it (a source the server feed does not cover). `kill-without-feed`: a kill of ours with no loot script in the next 10 ticks |
+| `DROP eval` | One line per loot event from each source, with the most valuable item, so the released source and the server feed can be lined up even when nothing was valuable |
+| `CLOGTX structure` | Unique ids, ids sent more than once, ids with differing quantities, and ids our bundled list does not know |
+| `CLOGTX quantities` | Quantities shared by several items, which are probably caps |
+| `CLOGTX arg3` | For each third-argument value, the one page all its items share |
+
+Item lists mark collection log items with `[log]`, from the bundled list in
+`src/main/resources/clog-items.tsv` (generated from the website's collection
+log data). `DRIFT` lines carry `inv_gained` (how many entered the inventory
+since the previous transmit) and the item's pages, and name the cases the game
+is known for: `looted-at-cap`, `looted-but-log-stays-at-1`,
+`looted-log-item-not-in-log`.
+
+The popup animation scripts are counted, not written; reward containers are
+written in full on every change; vars that change constantly are muted in
+`VARWIN` after 40 lines.
+
 ## Shadow mode
 
 By default the plugin runs in shadow mode (`ShadowMode.ACTIVE`): it sends what

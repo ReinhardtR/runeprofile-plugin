@@ -113,10 +113,18 @@ public class ValuableDropSubscriber {
         Map<Integer, Integer> valueOverrides = buildValueOverrides(manifest);
         int threshold = resolveThreshold(manifest);
 
+        long topValue = -1;
+        String topItem = "(no items)";
+
         for (ItemStack itemStack : items) {
             ItemComposition item = itemManager.getItemComposition(itemStack.getId());
             int itemId = ItemUtils.getUnnotedItemId(item);
             long value = ItemUtils.getPerceivedItemValue(itemManager, itemId, valueOverrides);
+
+            if (value > topValue) {
+                topValue = value;
+                topItem = itemId + " " + item.getName() + " x" + itemStack.getQuantity();
+            }
 
             if (value >= threshold) {
                 for (int i = 0; i < itemStack.getQuantity(); i++) {
@@ -136,6 +144,12 @@ public class ValuableDropSubscriber {
                         + " x" + itemStack.getQuantity() + " value=" + value + " threshold=" + threshold);
             }
         }
+
+        // Every loot event leaves a line, so both sources can be lined up even
+        // when nothing was valuable
+        diagnosticsLog.write("DROP", "eval source=" + source + " items=" + items.size()
+                + " valuable=" + valuableDrops.size() + " top=" + topItem + " top_value_each=" + topValue
+                + " threshold=" + threshold + " outcome=" + (valuableDrops.isEmpty() ? "nothing valuable" : outcome));
 
         if (valuableDrops.isEmpty() || !send) {
             return;

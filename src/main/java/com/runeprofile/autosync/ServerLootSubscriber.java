@@ -222,6 +222,8 @@ public class ServerLootSubscriber {
      * without it. The toggle is only reachable from the official client or
      * mobile.
      */
+    private int lastLoggedFeedDisabled = -1;
+
     private void warnIfFeedDisabled() {
         if (checkedFeed || loggedInTick < 0 || client.getTickCount() < loggedInTick + FEED_CHECK_DELAY_TICKS) {
             return;
@@ -229,8 +231,11 @@ public class ServerLootSubscriber {
 
         checkedFeed = true;
 
-        diagnosticsLog.write("LOOT", "feed check: loottracker_disabled="
-                + client.getVarbitValue(VarbitID.OPTION_LOOTTRACKER_DISABLED));
+        int feedDisabled = client.getVarbitValue(VarbitID.OPTION_LOOTTRACKER_DISABLED);
+        if (feedDisabled != lastLoggedFeedDisabled) {
+            lastLoggedFeedDisabled = feedDisabled;
+            diagnosticsLog.write("LOOT", "feed check: loottracker_disabled=" + feedDisabled);
+        }
 
         if (client.getVarbitValue(VarbitID.OPTION_LOOTTRACKER_DISABLED) != 1) {
             return;

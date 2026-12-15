@@ -122,7 +122,10 @@ public class DiagnosticsLog {
             return;
         }
 
-        pending.add(LocalDateTime.now().format(TIME) + " t=" + tick + "  " + pad(category) + "  " + message);
+        // One event per line, whatever the text held
+        String singleLine = message.indexOf('\n') >= 0 || message.indexOf('\r') >= 0
+                ? message.replace("\r", "").replace("\n", "\\n") : message;
+        pending.add(LocalDateTime.now().format(TIME) + " t=" + tick + "  " + pad(category) + "  " + singleLine);
         pendingCount.incrementAndGet();
     }
 

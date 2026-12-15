@@ -2,6 +2,7 @@ package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
+import com.runeprofile.diagnostics.ClogItems;
 import com.runeprofile.diagnostics.DiagnosticsProbe;
 import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.PlayerState;
@@ -18,7 +19,10 @@ import net.runelite.client.eventbus.Subscribe;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -71,6 +75,11 @@ public class CollectionLogWidgetSubscriber {
     private final Map<String, Integer> transmitThirdArguments = new TreeMap<>();
     // Every id the transmit named, including ones reported with quantity 0
     private final Set<Integer> transmitSeenIds = new HashSet<>();
+    private int lastTransmitRequestTick = -1;
+    // third argument -> the ids sent with it, to find out what it stands for
+    private final Map<String, List<Integer>> transmitIdsByThirdArgument = new TreeMap<>();
+    private final Map<Integer, Integer> transmitCallsPerId = new TreeMap<>();
+    private final Map<Integer, Set<Integer>> transmitQuantitiesPerId = new TreeMap<>();
 
     public void startUp() {
         eventBus.register(this);
@@ -175,7 +184,10 @@ public class CollectionLogWidgetSubscriber {
 
         isAutoClogRetrieval = true;
         if (diagnosticsLog.isEnabled()) {
-            diagnosticsLog.write("CLOGTX", "requesting a full transmit (search op) " + diagnosticsProbe.clogCounts());
+            diagnosticsLog.write("CLOGTX", "requesting a full transmit (search op) " + diagnosticsProbe.clogCounts()
+                    + " ticks_since_previous_request=" + (lastTransmitRequestTick < 0 ? "first"
+                    : String.valueOf(client.getTickCount() - lastTransmitRequestTick)));
+            lastTransmitRequestTick = client.getTickCount();
         }
         client.menuAction(-1, InterfaceID.Collection.SEARCH_TOGGLE, MenuAction.CC_OP, 1, -1, "Search", null);
         client.runScript(COLLECTION_INIT_SCRIPT);
@@ -195,6 +207,9 @@ public class CollectionLogWidgetSubscriber {
         }
         transmitItemCount++;
         transmitSeenIds.add(itemId);
+        transmitIdsByThirdArgument.computeIfAbsent(String.valueOf(thirdArgument), k -> new ArrayList<>()).add(itemId);
+        transmitCallsPerId.merge(itemId, 1, Integer::sum);
+        transmitQuantitiesPerId.computeIfAbsent(itemId, k -> new HashSet<>()).add(quantity);
         if (quantity <= 0) {
             diagnosticsLog.count("clog.transmit_items_with_zero_quantity");
         }
@@ -243,11 +258,97 @@ public class CollectionLogWidgetSubscriber {
                 ? transmitThirdArguments.toString() : transmitThirdArguments.size() + " distinct"));
         diagnosticsLog.count("clog.transmits");
 
+        writeTransmitStructure(transmitted, countVarp);
         writeDrift(transmitted);
+        diagnosticsProbe.resetInventoryGains();
 
         transmitItemCount = 0;
         transmitThirdArguments.clear();
         transmitSeenIds.clear();
+        transmitIdsByThirdArgument.clear();
+        transmitCallsPerId.clear();
+        transmitQuantitiesPerId.clear();
+    }
+
+    /**
+     * What the transmit itself tells about the log: how its item count relates
+     * to the count varp, which quantities look capped, and what the third
+     * argument is.
+     */
+    private void writeTransmitStructure(Map<Integer, Integer> transmitted, int countVarp) {
+        List<Integer> repeated = new ArrayList<>();
+        List<String> conflicting = new ArrayList<>();
+        List<String> unknown = new ArrayList<>();
+        for (Map.Entry<Integer, Integer> calls : transmitCallsPerId.entrySet()) {
+            int itemId = calls.getKey();
+            if (calls.getValue() > 1) {
+                repeated.add(itemId);
+            }
+            if (transmitQuantitiesPerId.get(itemId).size() > 1) {
+                conflicting.add(itemId + " " + diagnosticsProbe.itemName(itemId) + "=" + transmitQuantitiesPerId.get(itemId));
+            }
+            if (!ClogItems.isLogItem(itemId)) {
+                unknown.add(itemId + " " + diagnosticsProbe.itemName(itemId) + " x" + transmitted.getOrDefault(itemId, 0));
+            }
+        }
+
+        diagnosticsLog.write("CLOGTX", "structure: unique_ids=" + transmitCallsPerId.size()
+                + " with_quantity=" + transmitted.size()
+                + " count_varp=" + countVarp
+                + " ids_sent_more_than_once=" + repeated.size()
+                + " ids_with_differing_quantities=" + conflicting
+                + " ids_missing_from_bundled_list=" + unknown);
+
+        // Quantities shared by several items are probably caps
+        Map<Integer, List<Integer>> byQuantity = new TreeMap<>();
+        for (Map.Entry<Integer, Integer> item : transmitted.entrySet()) {
+            if (item.getValue() >= 100) {
+                byQuantity.computeIfAbsent(item.getValue(), k -> new ArrayList<>()).add(item.getKey());
+            }
+        }
+        StringBuilder caps = new StringBuilder();
+        for (Map.Entry<Integer, List<Integer>> quantity : byQuantity.entrySet()) {
+            if (quantity.getValue().size() < 2 && quantity.getKey() != 65535 && quantity.getKey() != 250) {
+                continue;
+            }
+            caps.append("  ").append(quantity.getKey()).append(": ");
+            for (Integer itemId : quantity.getValue()) {
+                caps.append(itemId).append(' ').append(diagnosticsProbe.itemName(itemId)).append(", ");
+            }
+        }
+        diagnosticsLog.write("CLOGTX", "quantities shared by several items (possible caps):"
+                + (caps.length() > 0 ? caps : " none"));
+
+        // If the third argument is a page, every id sent with it shares a page
+        StringBuilder pages = new StringBuilder();
+        int unexplained = 0;
+        for (Map.Entry<String, List<Integer>> group : transmitIdsByThirdArgument.entrySet()) {
+            Set<String> common = null;
+            for (Integer itemId : group.getValue()) {
+                String itemPages = ClogItems.pages(itemId);
+                if (itemPages == null) {
+                    continue;
+                }
+                Set<String> names = new HashSet<>(Arrays.asList(itemPages.split("; ")));
+                if (common == null) {
+                    common = names;
+                } else {
+                    common.retainAll(names);
+                }
+            }
+            if (common == null || common.size() != 1) {
+                unexplained++;
+            }
+            pages.append("  ").append(group.getKey()).append('=')
+                    .append(common == null ? "?" : common.size() == 1 ? common.iterator().next() : common.toString())
+                    .append('(').append(group.getValue().size()).append(')');
+            if (pages.length() > 3500) {
+                diagnosticsLog.write("CLOGTX", "arg3 -> shared page (items):" + pages);
+                pages.setLength(0);
+            }
+        }
+        diagnosticsLog.write("CLOGTX", "arg3 -> shared page (items):" + pages
+                + "  | groups_without_exactly_one_shared_page=" + unexplained);
     }
 
     /**
@@ -259,6 +360,7 @@ public class CollectionLogWidgetSubscriber {
     private void writeDrift(Map<Integer, Integer> transmitted) {
         Map<Integer, Integer> baseline = playerDataService.getLastTransmitItems();
         Map<Integer, Integer> looted = playerDataService.getPendingItemDeltas();
+        Map<Integer, Integer> pickedUp = diagnosticsProbe.getInventoryGains();
 
         if (baseline.isEmpty()) {
             diagnosticsLog.write("DRIFT", "summary: baseline set from this transmit (" + transmitted.size()
@@ -281,8 +383,11 @@ public class CollectionLogWidgetSubscriber {
             int lootedQuantity = looted.getOrDefault(itemId, 0);
             int gained = after - before;
 
-            if (before == 0 && after == 0 && !transmitSeenIds.contains(itemId)) {
-                // Looted, but the log has never named it: not a log item
+            int inventoryGained = pickedUp.getOrDefault(itemId, 0);
+            String pages = ClogItems.pages(itemId);
+
+            if (pages == null && before == 0 && after == 0) {
+                // Looted, but neither the log nor the bundled list names it
                 notLogItems++;
                 continue;
             }
@@ -294,7 +399,8 @@ public class CollectionLogWidgetSubscriber {
             if (gained == lootedQuantity) {
                 exact++;
                 diagnosticsLog.write("DRIFT", "exact " + itemId + " " + diagnosticsProbe.itemName(itemId)
-                        + " before=" + before + " after=" + after + " looted=" + lootedQuantity);
+                        + " before=" + before + " after=" + after + " looted=" + lootedQuantity
+                        + " inv_gained=" + inventoryGained + " pages=" + pages);
                 continue;
             }
 
@@ -302,6 +408,13 @@ public class CollectionLogWidgetSubscriber {
             String kind;
             if (lootedQuantity == 0) {
                 kind = "gained-with-no-loot-seen";
+            } else if (gained == 0 && (after == 250 || after == 65535)) {
+                kind = "looted-at-cap";
+            } else if (gained == 0 && after == 1) {
+                // The game counts some items once however many are obtained
+                kind = "looted-but-log-stays-at-1";
+            } else if (gained == 0 && after == 0) {
+                kind = "looted-log-item-not-in-log";
             } else if (gained == 0) {
                 kind = "looted-but-log-did-not-move";
             } else {
@@ -311,7 +424,8 @@ public class CollectionLogWidgetSubscriber {
             if (wrong <= 300) {
                 diagnosticsLog.write("DRIFT", kind + " " + itemId + " " + diagnosticsProbe.itemName(itemId)
                         + " before=" + before + " after=" + after + " gained=" + gained
-                        + " looted=" + lootedQuantity + (before == 0 ? " (new item)" : ""));
+                        + " looted=" + lootedQuantity + " inv_gained=" + inventoryGained
+                        + " pages=" + pages + (before == 0 && after > 0 ? " (new item)" : ""));
             }
         }
 

@@ -122,8 +122,11 @@ public class CollectionNotificationSubscriber {
                 Matcher ignored = NEW_ITEM_REGEX.matcher(chatMessage.getMessage());
                 if (ignored.find()) {
                     String name = ignored.group("itemName");
+                    String stripped = net.runelite.client.util.Text.removeTags(name);
                     diagnosticsProbe.noteNotificationItem("chat", name, itemSearcher.findItemId(name),
-                            "not-stored-as-released(option=" + option + ")");
+                            "not-stored-as-released(option=" + option + ") stripped=\"" + stripped
+                                    + "\" id_if_stripped=" + itemSearcher.findItemId(stripped)
+                                    + " ambiguous_name=" + IGNORED_ITEMS.contains(stripped));
                 }
                 return;
             }
@@ -170,7 +173,10 @@ public class CollectionNotificationSubscriber {
         Integer itemId = itemSearcher.findItemId(itemName);
         if (itemId == null) {
             log.debug("Failed to find item ID for: {}", itemName);
-            diagnosticsProbe.noteNotificationItem(via, itemName, null, "name-not-found");
+            String stripped = net.runelite.client.util.Text.removeTags(itemName);
+            diagnosticsProbe.noteNotificationItem(via, itemName, null, "name-not-found stripped=\"" + stripped
+                    + "\" id_if_stripped=" + itemSearcher.findItemId(stripped)
+                    + " ambiguous_name=" + IGNORED_ITEMS.contains(stripped));
             return;
         }
         diagnosticsProbe.noteNotificationItem(via, itemName, itemId, "stored");

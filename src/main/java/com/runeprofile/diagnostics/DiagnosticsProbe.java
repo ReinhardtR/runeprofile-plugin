@@ -1,5 +1,8 @@
 package com.runeprofile.diagnostics;
 
+import com.runeprofile.RuneProfileConfig;
+import com.runeprofile.autosync.ManifestService;
+import com.runeprofile.data.Manifest;
 import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.PlayerState;
 import com.runeprofile.utils.Utils;
@@ -49,6 +52,7 @@ import javax.inject.Singleton;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -136,7 +140,26 @@ public class DiagnosticsProbe {
     @Inject
     private DiagnosticsLog diagnosticsLog;
 
+    @Inject
+    private RuneProfileConfig config;
+
+    @Inject
+    private ManifestService manifestService;
+
     private boolean registered;
+
+    // A var that changes this often is a clock or a timer, not a finding
+    private static final int VAR_WINDOW_MUTE_AFTER = 40;
+    private final Map<Long, Integer> varWindowWrites = new HashMap<>();
+
+    // Log items that entered the inventory since the last full transmit
+    private final Map<Integer, Integer> inventoryGains = new ConcurrentHashMap<>();
+
+    // For spotting loot one side saw and the other did not
+    private int lastFeedScriptTick = -100;
+    private final List<Object[]> pendingDeaths = new ArrayList<>();
+    private boolean notificationTextWritten;
+    private static final int KILL_FEED_WAIT_TICKS = 10;
 
     private final Map<Long, Integer> lastVarValues = new HashMap<>();
     private final Deque<String[]> recentVarChanges = new ArrayDeque<>();
@@ -228,6 +251,20 @@ public class DiagnosticsProbe {
         }
     }
 
+    /** Log items that entered the inventory since {@link #resetInventoryGains()}. */
+    public Map<Integer, Integer> getInventoryGains() {
+        return new HashMap<>(inventoryGains);
+    }
+
+    public void resetInventoryGains() {
+        inventoryGains.clear();
+    }
+
+    /** " [log]" after a collection log item's name, so any item list shows which ones matter. */
+    private static String logMark(int itemId) {
+        return ClogItems.isLogItem(itemId) ? " [log]" : "";
+    }
+
     public String itemName(int itemId) {
         try {
             return itemManager.getItemComposition(itemId).getName();
@@ -244,7 +281,7 @@ public class DiagnosticsProbe {
                 builder.append(", ");
             }
             builder.append(item.getId()).append(' ').append(itemName(item.getId()))
-                    .append(" x").append(item.getQuantity());
+                    .append(" x").append(item.getQuantity()).append(logMark(item.getId()));
         }
         return builder.length() > 0 ? builder.toString() : "(none)";
     }
@@ -298,6 +335,23 @@ public class DiagnosticsProbe {
         }
 
         writeRegionIfChanged();
+        writeKillsWithoutFeed(tick);
+    }
+
+    /** A kill of ours with no loot script in the ticks after it. */
+    private void writeKillsWithoutFeed(int tick) {
+        for (java.util.Iterator<Object[]> it = pendingDeaths.iterator(); it.hasNext(); ) {
+            Object[] death = it.next();
+            int deathTick = (Integer) death[0];
+            if (lastFeedScriptTick >= deathTick) {
+                it.remove();
+            } else if (tick > deathTick + KILL_FEED_WAIT_TICKS) {
+                diagnosticsLog.write("LOOTGAP", "kill-without-feed " + death[1] + " (no loot script within "
+                        + KILL_FEED_WAIT_TICKS + " ticks; either it dropped nothing or the feed missed it)");
+                diagnosticsLog.count("lootgap.kill_without_feed");
+                it.remove();
+            }
+        }
     }
 
     private void writeRegionIfChanged() {
@@ -334,6 +388,20 @@ public class DiagnosticsProbe {
 
         writeSetVars(reason, "varp", GameValNames.varps(), false);
         writeSetVars(reason, "varbit", GameValNames.varbits(), true);
+
+        Manifest manifest = manifestService.getManifest();
+        diagnosticsLog.write("CONFIG", reason + " autosync=" + config.autosyncProfile()
+                + " track_valuable_drops=" + config.trackValuableDrops()
+                + " clog_sync_button=" + config.clogSyncButtonMode()
+                + " shadow_mode=" + ShadowMode.ACTIVE
+                + " bundled_log_items=" + ClogItems.ids().size()
+                + (manifest == null ? " manifest=not loaded"
+                : " manifest_version=" + manifest.getVersion()
+                + " valuable_drop_threshold=" + manifest.getValuableDropThreshold()
+                + " special_valuable_drops=" + manifest.getSpecialValuableDrops().size()
+                + " manifest_log_item_ids=" + manifest.getCollectionLogItemIds().size()
+                + " deltas_enabled=" + manifest.isItemQuantityDeltasEnabled()
+                + " new_item_varps_enabled=" + manifest.isNewItemVarpsEnabled()));
     }
 
     private void writeSetVars(String reason, String kind, Map<Integer, String> names, boolean varbits) {
@@ -405,7 +473,12 @@ public class DiagnosticsProbe {
 
         int tick = client.getTickCount();
         if (tick <= varWindowUntilTick) {
-            writeVarWindowLine(text);
+            int writes = varWindowWrites.merge(key, 1, Integer::sum);
+            if (writes < VAR_WINDOW_MUTE_AFTER) {
+                writeVarWindowLine(text);
+            } else if (writes == VAR_WINDOW_MUTE_AFTER) {
+                writeVarWindowLine(text + "  (changes constantly, not written again this session)");
+            }
             return;
         }
 
@@ -459,11 +532,26 @@ public class DiagnosticsProbe {
         builder.append(']');
 
         if (name.startsWith("loottracker_")) {
+            lastFeedScriptTick = client.getTickCount();
             builder.append(describeLootScript(scriptId, arguments));
             diagnosticsLog.write("LTSCRIPT", builder.toString());
             diagnosticsLog.count("script." + name);
             openVarWindow("loot-script");
             return;
+        }
+
+        // The popup animation runs these every frame; one line per popup is enough
+        if (scriptId == 3343) {
+            notificationTextWritten = false;
+        } else if (scriptId == 3346) {
+            diagnosticsLog.count("script." + name);
+            return;
+        } else if (scriptId == SCRIPT_NOTIFICATION_DELAY) {
+            diagnosticsLog.count("script." + name);
+            if (notificationTextWritten) {
+                return;
+            }
+            notificationTextWritten = true;
         }
 
         if (scriptId == SCRIPT_NOTIFICATION_DELAY) {
@@ -605,6 +693,21 @@ public class DiagnosticsProbe {
                 + " amount=" + event.getAmount() + " metadata=" + event.getMetadata()
                 + " items: " + describeItems(event.getItems()));
         diagnosticsLog.count("rl.loot_received." + event.getType());
+
+        // RuneLite reports npc loot from the feed itself, so only the other
+        // types can be something the feed never mentioned
+        if (client.getTickCount() - lastFeedScriptTick > 2) {
+            int logItems = 0;
+            for (ItemStack item : event.getItems()) {
+                if (ClogItems.isLogItem(item.getId())) {
+                    logItems++;
+                }
+            }
+            diagnosticsLog.write("LOOTGAP", "runelite-only type=" + event.getType() + " name=\"" + event.getName()
+                    + "\" log_items=" + logItems + " (no loot script in the last 2 ticks) items: "
+                    + describeItems(event.getItems()));
+            diagnosticsLog.count("lootgap.runelite_only." + event.getType());
+        }
     }
 
     // ------------------------------------------------- interfaces and items
@@ -658,6 +761,22 @@ public class DiagnosticsProbe {
             return;
         }
 
+        if (containerId == InventoryID.INV) {
+            for (Map.Entry<Integer, Long> entry : current.entrySet()) {
+                long gained = entry.getValue() - previous.getOrDefault(entry.getKey(), 0L);
+                if (gained > 0 && ClogItems.isLogItem(entry.getKey())) {
+                    inventoryGains.merge(entry.getKey(), (int) Math.min(gained, Integer.MAX_VALUE), Integer::sum);
+                }
+            }
+        }
+
+        // Reward chests and the like: the whole content each time, since the
+        // same loot twice in a row would otherwise leave no line
+        if (containerId != InventoryID.INV && containerId != InventoryID.WORN && containerId != InventoryID.BANK) {
+            diagnosticsLog.write("CONTAINER", label + " now: " + describeContents(current));
+            return;
+        }
+
         String diff = describeDiff(previous, current);
         if (diff.isEmpty()) {
             return;
@@ -680,7 +799,7 @@ public class DiagnosticsProbe {
                 builder.append(", ");
             }
             builder.append(entry.getKey()).append(' ').append(itemName(entry.getKey()))
-                    .append(" x").append(entry.getValue());
+                    .append(" x").append(entry.getValue()).append(logMark(entry.getKey()));
         }
         return builder.length() > 0 ? builder.toString() : "(empty)";
     }
@@ -704,7 +823,7 @@ public class DiagnosticsProbe {
                 builder.append(", ");
             }
             builder.append(change > 0 ? "+" : "").append(change).append(' ')
-                    .append(id).append(' ').append(itemName(id));
+                    .append(id).append(' ').append(itemName(id)).append(logMark(id));
         }
         return builder.toString();
     }
@@ -791,6 +910,7 @@ public class DiagnosticsProbe {
         diagnosticsLog.write("NPCDEATH", npc.getId() + " \"" + npc.getName() + "\" index=" + npc.getIndex()
                 + " lvl=" + npc.getCombatLevel());
         diagnosticsLog.count("npc_deaths");
+        pendingDeaths.add(new Object[]{client.getTickCount(), npc.getId() + " \"" + npc.getName() + "\""});
         openVarWindow("npc-death");
     }
 

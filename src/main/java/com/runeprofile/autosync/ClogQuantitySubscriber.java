@@ -2,6 +2,7 @@ package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.data.Manifest;
+import com.runeprofile.diagnostics.ClogItems;
 import com.runeprofile.diagnostics.ShadowMode;
 import com.runeprofile.events.ServerLootReceived;
 import com.runeprofile.utils.DiagnosticsLog;
@@ -133,33 +134,37 @@ public class ClogQuantitySubscriber {
         }
 
         Manifest manifest = manifestService.getManifest();
-        Set<Integer> collectionLogItemIds = manifest != null ? manifest.getCollectionLogItemIds() : null;
-        boolean membershipKnown = collectionLogItemIds != null && !collectionLogItemIds.isEmpty();
-        boolean liveWouldRecord = membershipKnown && manifest.isItemQuantityDeltasEnabled() && config.autosyncProfile();
+        Set<Integer> manifestIds = manifest != null ? manifest.getCollectionLogItemIds() : null;
+        boolean fromManifest = manifestIds != null && !manifestIds.isEmpty();
+        Set<Integer> collectionLogItemIds = fromManifest ? manifestIds : ClogItems.ids();
+        boolean liveWouldRecord = fromManifest && manifest.isItemQuantityDeltasEnabled() && config.autosyncProfile();
 
         StringBuilder builder = new StringBuilder("observed from=" + event.getSourceType() + ":" + event.getSourceId()
-                + " log_membership=" + (membershipKnown ? "known" : "unknown")
+                + " log_membership=" + (fromManifest ? "manifest" : "bundled")
                 + " live_would_send=" + liveWouldRecord);
 
+        int notLogItems = 0;
         for (ItemStack itemStack : event.getItems()) {
             Integer itemId = unnotedItemId(itemStack.getId());
             if (itemId == null) {
                 builder.append("  ?").append(itemStack.getId()).append(" x").append(itemStack.getQuantity());
                 continue;
             }
-            if (membershipKnown && !collectionLogItemIds.contains(itemId)) {
+            if (!collectionLogItemIds.contains(itemId)) {
                 diagnosticsLog.count("clog.loot_items_not_in_log");
+                notLogItems++;
                 continue;
             }
 
             playerDataService.addItemDelta(itemId, itemStack.getQuantity());
             diagnosticsLog.count("clog.items_observed");
             builder.append("  +").append(itemStack.getQuantity()).append(' ').append(itemId)
-                    .append(' ').append(itemName(itemId));
+                    .append(' ').append(itemName(itemId)).append(" (").append(ClogItems.pages(itemId)).append(')');
             if (itemId != itemStack.getId()) {
                 builder.append(" (noted ").append(itemStack.getId()).append(')');
             }
         }
+        builder.append("  other_items=").append(notLogItems);
 
         diagnosticsLog.write("CLOGDELTA", builder.toString());
     }
