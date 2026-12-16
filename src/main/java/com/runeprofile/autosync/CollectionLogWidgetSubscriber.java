@@ -21,6 +21,7 @@ import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -80,6 +81,7 @@ public class CollectionLogWidgetSubscriber {
     private final Map<String, List<Integer>> transmitIdsByThirdArgument = new TreeMap<>();
     private final Map<Integer, Integer> transmitCallsPerId = new TreeMap<>();
     private final Map<Integer, Set<Integer>> transmitQuantitiesPerId = new TreeMap<>();
+    private final Map<Integer, Integer> transmitLatestQuantity = new HashMap<>();
 
     public void startUp() {
         eventBus.register(this);
@@ -210,6 +212,9 @@ public class CollectionLogWidgetSubscriber {
         transmitIdsByThirdArgument.computeIfAbsent(String.valueOf(thirdArgument), k -> new ArrayList<>()).add(itemId);
         transmitCallsPerId.merge(itemId, 1, Integer::sum);
         transmitQuantitiesPerId.computeIfAbsent(itemId, k -> new HashSet<>()).add(quantity);
+        if (quantity > 0) {
+            transmitLatestQuantity.put(itemId, quantity);
+        }
         if (quantity <= 0) {
             diagnosticsLog.count("clog.transmit_items_with_zero_quantity");
         }
@@ -243,11 +248,16 @@ public class CollectionLogWidgetSubscriber {
 
         flushTransmitLine();
 
-        Map<Integer, Integer> transmitted = playerDataService.getStoredItems();
+        // Taken from the script calls themselves: a sync that finishes while the
+        // transmit is still being buffered empties the service's stored items.
+        Map<Integer, Integer> transmitted = new HashMap<>(transmitLatestQuantity);
+        int storedItems = playerDataService.getStoredItems().size();
         int countVarp = client.getVarpValue(VarPlayerID.COLLECTION_COUNT);
 
         diagnosticsLog.write("CLOGTX", "done: script_calls=" + transmitItemCount
-                + " stored_items=" + transmitted.size()
+                + " transmit_items=" + transmitted.size()
+                + " stored_items=" + storedItems
+                + (storedItems < transmitted.size() ? " (a sync emptied the store during this transmit)" : "")
                 + " ticks=" + (client.getTickCount() - transmitStartTick)
                 + " client_cycles=" + (client.getGameCycle() - transmitStartCycle)
                 + " " + diagnosticsProbe.clogCounts()
@@ -260,6 +270,7 @@ public class CollectionLogWidgetSubscriber {
 
         writeTransmitStructure(transmitted, countVarp);
         writeDrift(transmitted);
+        playerDataService.setLastTransmitItems(transmitted);
         diagnosticsProbe.resetInventoryGains();
 
         transmitItemCount = 0;
@@ -268,6 +279,7 @@ public class CollectionLogWidgetSubscriber {
         transmitIdsByThirdArgument.clear();
         transmitCallsPerId.clear();
         transmitQuantitiesPerId.clear();
+        transmitLatestQuantity.clear();
     }
 
     /**

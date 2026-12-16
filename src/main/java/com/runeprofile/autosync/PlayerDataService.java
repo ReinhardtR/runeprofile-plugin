@@ -168,6 +168,12 @@ public class PlayerDataService {
         return new HashMap<>(lastTransmitItems);
     }
 
+    /** Diagnostics only: the baseline the next transmit is compared against. */
+    public void setLastTransmitItems(Map<Integer, Integer> items) {
+        lastTransmitItems.clear();
+        lastTransmitItems.putAll(items);
+    }
+
     public Map<Integer, Integer> getPendingItemDeltas() {
         return new HashMap<>(pendingItemDeltas);
     }
@@ -183,8 +189,6 @@ public class PlayerDataService {
      * already included in it or would double count on top of it.
      */
     public void onCollectionLogTransmitted() {
-        lastTransmitItems.clear();
-        lastTransmitItems.putAll(clogItems);
         newItemIds.clear();
         pendingItemDeltas.clear();
     }
