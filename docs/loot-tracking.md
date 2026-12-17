@@ -63,15 +63,18 @@ item container. The container **is** the loot, so it is read directly on
 `WidgetLoaded`: no inventory diffing, and none of the misattribution that comes
 with it (see "The diff problem" below).
 
-Covered: Barrows, Chambers of Xeric, Theatre of Blood, Tombs of Amascut, Lunar
-Chest, Fortis Colosseum, Fishing Trawler, Drift Net, Kingdom of Miscellania, and
+Covered: Barrows, Chambers of Xeric, Theatre of Blood, Tombs of Amascut, the
+Fractured Archive, Lunar Chest, Fortis Colosseum, Fishing Trawler, Drift Net, Kingdom of Miscellania, and
 clue caskets.
 
 Clue rewards share Barrows' container, so that container is only read when a
 clue completion message was seen; Barrows comes through its own interface.
 
-Raid chests can be reopened on the same loot, so those are read once per
-instance — the flag resets when the player crosses an instance boundary.
+Raid chests can be reopened on the same loot, also from outside the raid: what is
+left in the Fractured Archive chest waits in the Loot Wheelbarrow in the lobby.
+RuneLite's loot tracker forgets a chest was looted once the player leaves the
+instance and reports that loot twice. `UnclaimedChestLoot` therefore compares the
+contents with what was last read, until the container has been emptied.
 
 ### Deliberately excluded: wilderness loot keys
 

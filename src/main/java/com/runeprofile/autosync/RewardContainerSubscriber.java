@@ -18,6 +18,7 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.game.ItemStack;
 
 import javax.annotation.Nullable;
@@ -51,9 +52,9 @@ public class RewardContainerSubscriber {
     @Inject
     private DiagnosticsProbe diagnosticsProbe;
 
-    // Reopening a chest reloads its interface with the same contents
-    private boolean chestLooted;
-    private boolean lastLoadingIntoInstance;
+    // Reopening a chest reloads its interface with the same contents. Kept
+    // across logouts: unclaimed loot is still there after one.
+    private final UnclaimedChestLoot unclaimedChestLoot = new UnclaimedChestLoot();
 
     // Clue rewards share Barrows' container, so it is only read when a clue was
     // just completed; Barrows itself comes through its own interface.
@@ -72,25 +73,18 @@ public class RewardContainerSubscriber {
     }
 
     public void reset() {
-        chestLooted = false;
         expectingClueRewardUntilTick = -1;
+    }
+
+    @Subscribe
+    public void onRuneScapeProfileChanged(RuneScapeProfileChanged event) {
+        unclaimedChestLoot.clear();
     }
 
     @Subscribe
     public void onGameStateChanged(GameStateChanged event) {
         GameState gameState = event.getGameState();
-
-        // Entering or leaving an instance means a new chest to loot
-        if (gameState == GameState.LOADING) {
-            boolean inInstance = client.isInInstancedRegion();
-            if (inInstance != lastLoadingIntoInstance) {
-                lastLoadingIntoInstance = inInstance;
-                chestLooted = false;
-            }
-            return;
-        }
-
-        if (gameState != GameState.HOPPING && gameState != GameState.LOGGED_IN) {
+        if (gameState != GameState.LOADING && gameState != GameState.HOPPING && gameState != GameState.LOGGED_IN) {
             reset();
         }
     }
@@ -109,12 +103,14 @@ public class RewardContainerSubscriber {
         }
 
         if (isSingleUseChest(groupId)) {
-            if (chestLooted) {
-                diagnosticsLog.write("LOOT", "interface " + groupId + " not read: chest already looted this instance"
-                        + " contents=" + diagnosticsProbe.describeItems(readContainer(containerId)));
+            List<ItemStack> items = readContainer(containerId);
+            if (!items.isEmpty() && !unclaimedChestLoot.markRead(containerId, items)) {
+                diagnosticsLog.write("LOOT", "interface " + groupId + " " + GameValNames.interfaceGroup(groupId)
+                        + " not read: same unclaimed loot as last time, contents="
+                        + diagnosticsProbe.describeItems(items));
+                diagnosticsLog.count("loot.chest_reopened");
                 return;
             }
-            chestLooted = true;
         }
 
         publish(groupId, containerId);
@@ -130,6 +126,10 @@ public class RewardContainerSubscriber {
 
     @Subscribe
     public void onItemContainerChanged(ItemContainerChanged event) {
+        if (readContainer(event.getContainerId()).isEmpty()) {
+            unclaimedChestLoot.onEmptied(event.getContainerId());
+        }
+
         if (event.getContainerId() != InventoryID.TRAIL_REWARDINV) {
             return;
         }
@@ -196,6 +196,8 @@ public class RewardContainerSubscriber {
                 return InventoryID.TOB_CHESTS;
             case InterfaceID.TOA_CHESTS:
                 return InventoryID.TOA_CHESTS;
+            case InterfaceID.TFA_CHESTS:
+                return InventoryID.TFA_CHESTS;
             case InterfaceID.PMOON_REWARD:
                 return InventoryID.PMOON_REWARDINV;
             case InterfaceID.COLOSSEUM_REWARD_CHEST_2:
@@ -217,6 +219,7 @@ public class RewardContainerSubscriber {
         return groupId == InterfaceID.RAIDS_REWARDS
                 || groupId == InterfaceID.TOB_CHESTS
                 || groupId == InterfaceID.TOA_CHESTS
+                || groupId == InterfaceID.TFA_CHESTS
                 || groupId == InterfaceID.COLOSSEUM_REWARD_CHEST_2;
     }
 }
