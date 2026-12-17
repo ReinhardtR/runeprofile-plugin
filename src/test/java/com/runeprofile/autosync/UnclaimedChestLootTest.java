@@ -18,16 +18,34 @@ public class UnclaimedChestLootTest {
 
     @Test
     public void unclaimedLootIsReadOnce() {
-        assertTrue(loot.markRead(CHEST, Arrays.asList(TOADFLAX, SHARDS)));
-        assertFalse(loot.markRead(CHEST, Arrays.asList(SHARDS, TOADFLAX)));
-        assertFalse(loot.markRead(CHEST, Collections.singletonList(SHARDS)));
+        assertTrue(loot.markRead(CHEST, Arrays.asList(TOADFLAX, SHARDS), true));
+        assertFalse(loot.markRead(CHEST, Arrays.asList(SHARDS, TOADFLAX), true));
+        assertFalse(loot.markRead(CHEST, Collections.singletonList(SHARDS), true));
     }
 
     @Test
     public void nextRaidIsReadWhetherOrNotTheLastOneWasClaimed() {
-        assertTrue(loot.markRead(CHEST, Arrays.asList(TOADFLAX, SHARDS)));
-        assertTrue(loot.markRead(CHEST, Collections.singletonList(new ItemStack(34669, 94))));
+        assertTrue(loot.markRead(CHEST, Arrays.asList(TOADFLAX, SHARDS), true));
+        assertTrue(loot.markRead(CHEST, Collections.singletonList(new ItemStack(34669, 94)), true));
         loot.onEmptied(CHEST);
-        assertTrue(loot.markRead(CHEST, Collections.singletonList(new ItemStack(34669, 94))));
+        assertTrue(loot.markRead(CHEST, Collections.singletonList(new ItemStack(34669, 94)), true));
+    }
+
+    @Test
+    public void sameUniqueInTheNextRaidIsReadAgain() {
+        ItemStack unique = new ItemStack(34719, 1);
+        assertTrue(loot.markRead(CHEST, Collections.singletonList(unique), true));
+        loot.onOutsideInstance();
+        assertFalse(loot.markRead(CHEST, Collections.singletonList(unique), false));
+        assertTrue(loot.markRead(CHEST, Collections.singletonList(unique), true));
+        assertFalse(loot.markRead(CHEST, Collections.singletonList(unique), true));
+    }
+
+    @Test
+    public void lootFirstSeenOutsideDoesNotHideTheNextRaid() {
+        ItemStack unique = new ItemStack(34719, 1);
+        loot.onOutsideInstance();
+        assertTrue(loot.markRead(CHEST, Collections.singletonList(unique), false));
+        assertTrue(loot.markRead(CHEST, Collections.singletonList(unique), true));
     }
 }

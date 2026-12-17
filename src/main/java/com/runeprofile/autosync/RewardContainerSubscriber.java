@@ -84,6 +84,10 @@ public class RewardContainerSubscriber {
     @Subscribe
     public void onGameStateChanged(GameStateChanged event) {
         GameState gameState = event.getGameState();
+        if (gameState == GameState.LOGGED_IN && !client.isInInstancedRegion()) {
+            unclaimedChestLoot.onOutsideInstance();
+        }
+
         if (gameState != GameState.LOADING && gameState != GameState.HOPPING && gameState != GameState.LOGGED_IN) {
             reset();
         }
@@ -104,7 +108,7 @@ public class RewardContainerSubscriber {
 
         if (isSingleUseChest(groupId)) {
             List<ItemStack> items = readContainer(containerId);
-            if (!items.isEmpty() && !unclaimedChestLoot.markRead(containerId, items)) {
+            if (!items.isEmpty() && !unclaimedChestLoot.markRead(containerId, items, client.isInInstancedRegion())) {
                 diagnosticsLog.write("LOOT", "interface " + groupId + " " + GameValNames.interfaceGroup(groupId)
                         + " not read: same unclaimed loot as last time, contents="
                         + diagnosticsProbe.describeItems(items));

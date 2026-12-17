@@ -74,7 +74,9 @@ Raid chests can be reopened on the same loot, also from outside the raid: what i
 left in the Fractured Archive chest waits in the Loot Wheelbarrow in the lobby.
 RuneLite's loot tracker forgets a chest was looted once the player leaves the
 instance and reports that loot twice. `UnclaimedChestLoot` therefore compares the
-contents with what was last read, until the container has been emptied.
+contents with what was last read, until the container has been emptied or a chest
+is opened inside a newly entered instance (another raid, possibly with the same
+unique).
 
 ### Deliberately excluded: wilderness loot keys
 
