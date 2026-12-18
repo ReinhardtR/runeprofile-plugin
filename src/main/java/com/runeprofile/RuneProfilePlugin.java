@@ -8,8 +8,6 @@ import com.runeprofile.data.PlayerData;
 import com.runeprofile.data.UpdateProfileResult;
 import com.runeprofile.data.activities.Activity;
 import com.runeprofile.data.activities.ActivityData;
-import com.runeprofile.diagnostics.DiagnosticsProbe;
-import com.runeprofile.diagnostics.ShadowMode;
 import com.runeprofile.events.ProfileCreated;
 import com.runeprofile.events.ProfileUpdated;
 import com.runeprofile.pluginmessage.CollectionLogPluginMessage;
@@ -73,7 +71,7 @@ public class RuneProfilePlugin extends Plugin {
     private CollectionLogWidgetSubscriber collectionLogWidgetSubscriber;
 
     @Inject
-    private CollectionNotificationSubscriber collectionNotificationSubscriber;
+    private LootTrackerFallbackSubscriber lootTrackerFallbackSubscriber;
 
     @Inject
     private RsnChangeSubscriber rsnChangeSubscriber;
@@ -107,9 +105,6 @@ public class RuneProfilePlugin extends Plugin {
 
     @Inject
     private DiagnosticsLog diagnosticsLog;
-
-    @Inject
-    private DiagnosticsProbe diagnosticsProbe;
 
     @Inject
     private CollectionLastItemSubscriber collectionLastItemSubscriber;
@@ -163,7 +158,6 @@ public class RuneProfilePlugin extends Plugin {
 
         diagnosticsLog.startUp();
         diagnosticsLog.sessionStart();
-        diagnosticsProbe.startUp();
 
         manifestService.startUp();
         playerDataService.startUp();
@@ -175,7 +169,7 @@ public class RuneProfilePlugin extends Plugin {
         valuableDropSubscriber.startUp();
         clogQuantitySubscriber.startUp();
         collectionLogWidgetSubscriber.startUp();
-        collectionNotificationSubscriber.startUp();
+        lootTrackerFallbackSubscriber.startUp();
         collectionLastItemSubscriber.startUp();
         rsnChangeSubscriber.startUp();
         skillSubscriber.startUp();
@@ -207,7 +201,7 @@ public class RuneProfilePlugin extends Plugin {
         valuableDropSubscriber.shutDown();
         clogQuantitySubscriber.shutDown();
         collectionLogWidgetSubscriber.shutDown();
-        collectionNotificationSubscriber.shutDown();
+        lootTrackerFallbackSubscriber.shutDown();
         collectionLastItemSubscriber.shutDown();
         rsnChangeSubscriber.shutDown();
         skillSubscriber.shutDown();
@@ -224,7 +218,6 @@ public class RuneProfilePlugin extends Plugin {
         modelDumpCommand.shutDown();
         collectionLogPluginMessage.shutDown();
 
-        diagnosticsProbe.shutDown();
         diagnosticsLog.shutDown();
     }
 
@@ -239,17 +232,10 @@ public class RuneProfilePlugin extends Plugin {
             throw new IllegalStateException("Invalid player state");
         }
 
-        boolean alreadyRunning = !syncInProgress.compareAndSet(false, true);
-        if (alreadyRunning && ShadowMode.ACTIVE) {
-            // The released plugin lets these overlap, so this only records it
-            diagnosticsLog.write("SYNC", "overlap: (" + eventSource + ") started while another sync was running"
-                    + " (the new systems would skip it and follow up)");
-            diagnosticsLog.count("sync.overlap");
-        } else if (alreadyRunning) {
+        if (!syncInProgress.compareAndSet(false, true)) {
             // Whatever this sync would have carried is still pending, so ask for
             // a follow-up rather than dropping it
             syncRequestedWhileRunning.set(true);
-            diagnosticsLog.count("sync.skipped_already_running");
             log.debug("Sync already in progress, skipping {}", eventSource);
 
             if (!isAutoSync) {
@@ -279,10 +265,6 @@ public class RuneProfilePlugin extends Plugin {
                     sentData.set(data);
                     return runeProfileApiClient.updateProfileAsync(data, eventSource)
                             .thenApply((result) -> {
-                                playerDataService.markItemsSynced(data.getItems());
-                                if (!ShadowMode.ACTIVE) {
-                                    playerDataService.markItemDeltasSynced(data.getItemDeltas());
-                                }
                                 if (result != null && result.isCreated()) {
                                     onProfileCreated(data.getId());
                                 }
@@ -298,16 +280,13 @@ public class RuneProfilePlugin extends Plugin {
 
                         final String errorMessage = Utils.getApiErrorMessage(ex, "Failed to update your profile.");
 
-                        // Deltas are relative, so they have to go back to the
+                        // Increases are relative, so they go back to the
                         // pending pile for the next sync rather than be lost
-                        if (!ShadowMode.ACTIVE) {
-                            playerDataService.restoreItemDeltas(sentData.get());
-                        }
+                        playerDataService.onSyncFailed(sentData.get());
 
                         diagnosticsLog.write("SYNC", "failed (" + eventSource + ") after "
                                 + (System.currentTimeMillis() - startedAt) + "ms: " + errorMessage
                                 + " cause=" + ex);
-                        diagnosticsLog.count("sync.failed");
 
                         if (!isAutoSync) {
                             clientThread.invokeLater(() -> {
@@ -328,18 +307,13 @@ public class RuneProfilePlugin extends Plugin {
                     if (diagnosticsLog.isEnabled() && data != null) {
                         diagnosticsLog.write("SYNC", "ok (" + eventSource + ") after "
                                 + (System.currentTimeMillis() - startedAt) + "ms items=" + data.getItems().size()
-                                + " deltas=" + (data.getItemDeltas() == null ? "none (shadow mode)" : data.getItemDeltas().size())
+                                + " deltas=" + data.getItemDeltas().size()
                                 + " follow_up=" + followUpRequested);
                     }
-                    diagnosticsLog.count("sync.ok");
 
                     // Only drops what this sync sent — anything obtained while it
                     // was in flight stays pending for the next one
-                    if (ShadowMode.ACTIVE) {
-                        playerDataService.reset();
-                    } else {
-                        playerDataService.clearSentData(data);
-                    }
+                    playerDataService.onSyncSucceeded(data);
                     eventBus.post(new ProfileUpdated());
 
                     if (followUpRequested) {

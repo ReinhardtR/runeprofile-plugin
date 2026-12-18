@@ -42,22 +42,9 @@ public class Manifest {
      * Every item id tracked by the collection log, used to filter looted items
      * down to the ones worth reporting a quantity change for. A set rather than
      * an array because every use is a membership test, one per looted item.
+     * Empty in an older manifest, which turns quantity increases off.
      */
     Set<Integer> collectionLogItemIds = Collections.emptySet();
-
-    /**
-     * Remote kill switch for reporting collection log quantity increases from
-     * the loot feed. Defaults to false so a missing or older manifest leaves the
-     * feature off.
-     */
-    boolean itemQuantityDeltasEnabled = false;
-
-    /**
-     * Remote switch for crediting new collection log items from the game's
-     * "last obtained" varps. Defaults to false: until it is proven in a live
-     * client the plugin only observes them.
-     */
-    boolean newItemVarpsEnabled = false;
 
     @Data
     public static class SpecialValuableDrop {

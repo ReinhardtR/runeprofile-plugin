@@ -1,8 +1,6 @@
 package com.runeprofile.autosync;
 
 import com.runeprofile.events.ServerLootReceived;
-import com.runeprofile.diagnostics.DiagnosticsProbe;
-import com.runeprofile.diagnostics.GameValNames;
 import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.PlayerState;
 import lombok.extern.slf4j.Slf4j;
@@ -48,9 +46,6 @@ public class RewardContainerSubscriber {
 
     @Inject
     private DiagnosticsLog diagnosticsLog;
-
-    @Inject
-    private DiagnosticsProbe diagnosticsProbe;
 
     // Reopening a chest reloads its interface with the same contents. Kept
     // across logouts: unclaimed loot is still there after one.
@@ -109,10 +104,10 @@ public class RewardContainerSubscriber {
         if (isSingleUseChest(groupId)) {
             List<ItemStack> items = readContainer(containerId);
             if (!items.isEmpty() && !unclaimedChestLoot.markRead(containerId, items, client.isInInstancedRegion())) {
-                diagnosticsLog.write("LOOT", "interface " + groupId + " " + GameValNames.interfaceGroup(groupId)
-                        + " not read: same unclaimed loot as last time, contents="
-                        + diagnosticsProbe.describeItems(items));
-                diagnosticsLog.count("loot.chest_reopened");
+                if (diagnosticsLog.isEnabled()) {
+                    diagnosticsLog.write("LOOT", "interface " + groupId
+                            + " not read: same unclaimed loot as last time, " + diagnosticsLog.describeItems(items));
+                }
                 return;
             }
         }
@@ -139,8 +134,7 @@ public class RewardContainerSubscriber {
         }
 
         if (client.getTickCount() > expectingClueRewardUntilTick) {
-            diagnosticsLog.write("LOOT", "reward container changed without a recent clue completion (Barrows, or a clue"
-                    + " whose message came late): " + diagnosticsProbe.describeItems(readContainer(InventoryID.TRAIL_REWARDINV)));
+            // Barrows, read through its own interface
             return;
         }
 
@@ -156,7 +150,6 @@ public class RewardContainerSubscriber {
             // The interface can load before its container is filled
             diagnosticsLog.write("LOOT", "interface " + sourceId + " container " + containerId
                     + " was empty when read, nothing published");
-            diagnosticsLog.count("loot.reward_container_empty");
             return;
         }
 
@@ -164,11 +157,9 @@ public class RewardContainerSubscriber {
                 ServerLootReceived.SourceType.INTERFACE, sourceId, items);
 
         if (diagnosticsLog.isEnabled()) {
-            diagnosticsLog.write("LOOT", "interface " + sourceId + " " + GameValNames.interfaceGroup(sourceId)
-                    + " container " + containerId + " " + GameValNames.inventory(containerId)
-                    + "  " + diagnosticsProbe.describeItems(items));
+            diagnosticsLog.write("LOOT", "interface " + sourceId + " container " + containerId
+                    + "  " + diagnosticsLog.describeItems(items));
         }
-        diagnosticsLog.count("loot.reward_container");
 
         eventBus.post(event);
     }

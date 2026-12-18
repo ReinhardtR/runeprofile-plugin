@@ -2,7 +2,6 @@ package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
-import com.runeprofile.diagnostics.ShadowMode;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.GameState;
 import net.runelite.api.events.GameStateChanged;
@@ -15,7 +14,6 @@ import javax.inject.Singleton;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Singleton
@@ -32,8 +30,17 @@ public class AutoSyncScheduler {
     @Inject
     private RuneProfileConfig config;
 
+    @Inject
+    private PlayerDataService playerDataService;
+
     // A reference to the pending auto-sync task
     private ScheduledFuture<?> autoSyncFuture;
+
+    // The sync that sends quantity increases from loot, see DeltaSyncTiming.
+    // Separate from the cycle above so a kill streak cannot keep pushing back
+    // the hourly sync, and the hourly sync cannot hold back increases.
+    private ScheduledFuture<?> deltaSyncFuture;
+    private long deltaBatchStartedAt = -1;
 
     // Store remaining time when paused on logout (in milliseconds)
     private static final TimeUnit PAUSE_TIME_UNIT = TimeUnit.SECONDS;
@@ -58,6 +65,7 @@ public class AutoSyncScheduler {
         log.debug("Auto sync scheduler shutting down...");
         eventBus.unregister(this);
         cancelScheduledSync();
+        cancelDeltaSync();
     }
 
     @Subscribe
@@ -68,6 +76,7 @@ public class AutoSyncScheduler {
             resetAutoSyncTimer();
         } else {
             cancelScheduledSync();
+            cancelDeltaSync();
         }
     }
 
@@ -89,6 +98,55 @@ public class AutoSyncScheduler {
             } else {
                 resetAutoSyncTimer();
             }
+
+            // Increases kept from before a logout or a failed sync
+            if (playerDataService.getPendingItemDeltaCount() > 0) {
+                scheduleDeltaSyncIfIdle();
+            }
+        }
+    }
+
+    /**
+     * Called when a quantity increase from loot is recorded. Every sync carries
+     * pending increases, so this only matters when nothing else syncs first.
+     */
+    public synchronized void scheduleDeltaSync() {
+        if (!isEnabled()) {
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        if (deltaSyncFuture == null) {
+            deltaBatchStartedAt = now;
+        } else {
+            deltaSyncFuture.cancel(false);
+        }
+
+        long delay = Math.max(0, DeltaSyncTiming.dueAt(deltaBatchStartedAt, now) - now);
+        deltaSyncFuture = scheduledExecutorService.schedule(this::syncDeltas, delay, TimeUnit.MILLISECONDS);
+    }
+
+    private synchronized void scheduleDeltaSyncIfIdle() {
+        if (deltaSyncFuture == null) {
+            scheduleDeltaSync();
+        }
+    }
+
+    private void syncDeltas() {
+        synchronized (this) {
+            deltaSyncFuture = null;
+        }
+
+        // Another sync may have carried them already
+        if (playerDataService.getPendingItemDeltaCount() > 0) {
+            performSync("loot-deltas");
+        }
+    }
+
+    private synchronized void cancelDeltaSync() {
+        if (deltaSyncFuture != null) {
+            deltaSyncFuture.cancel(false);
+            deltaSyncFuture = null;
         }
     }
 
@@ -163,34 +221,11 @@ public class AutoSyncScheduler {
      * the next sync, so an exception here would end the cycle for the session.
      */
     private void performSync(String eventSource) {
-        if (ShadowMode.ACTIVE) {
-            performSyncAsReleased(eventSource);
-            return;
-        }
-
         log.debug("Syncing profile...");
         try {
             plugin.updateProfileAsync(true, eventSource);
         } catch (Exception e) {
             log.debug("Sync did not start ({}): {}", eventSource, e.getMessage());
-        }
-    }
-
-    // Shadow mode only: the released plugin's own overlap guard
-    private final AtomicBoolean isSyncing = new AtomicBoolean(false);
-
-    /** The released plugin's sync start, kept word for word for shadow mode. */
-    private void performSyncAsReleased(String eventSource) {
-        if (!isSyncing.compareAndSet(false, true)) {
-            log.debug("Sync already in progress, skipping...");
-            return;
-        }
-
-        log.debug("Syncing profile...");
-        try {
-            plugin.updateProfileAsync(true, eventSource);
-        } finally {
-            isSyncing.set(false);
         }
     }
 }

@@ -2,6 +2,8 @@ package com.runeprofile.utils;
 
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.RuneLite;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemStack;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -15,6 +17,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -61,6 +64,9 @@ public class DiagnosticsLog {
 
     @Inject
     private ScheduledExecutorService scheduledExecutorService;
+
+    @Inject
+    private ItemManager itemManager;
 
     private final Queue<String> pending = new ConcurrentLinkedQueue<>();
     private final AtomicInteger pendingCount = new AtomicInteger();
@@ -154,9 +160,27 @@ public class DiagnosticsLog {
             return;
         }
         write("SESSION", "start " + LocalDateTime.now().format(DATE_TIME) + " plugin=" + pluginVersion()
-                + " shadow_mode=" + com.runeprofile.diagnostics.ShadowMode.ACTIVE
                 + " java=" + System.getProperty("java.version")
                 + " os=" + System.getProperty("os.name"));
+    }
+
+    /** An item's name, for log lines. Client thread only. */
+    public String itemName(int itemId) {
+        try {
+            return itemManager.getItemComposition(itemId).getName();
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    /** {@code id name xN} for each stack, for log lines. Client thread only. */
+    public String describeItems(Collection<ItemStack> items) {
+        StringBuilder builder = new StringBuilder();
+        for (ItemStack item : items) {
+            builder.append(builder.length() > 0 ? ", " : "").append(item.getId()).append(' ')
+                    .append(itemName(item.getId())).append(" x").append(item.getQuantity());
+        }
+        return builder.toString();
     }
 
     /**

@@ -2,9 +2,6 @@ package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
-import com.runeprofile.data.Manifest;
-import com.runeprofile.diagnostics.DiagnosticsProbe;
-import com.runeprofile.diagnostics.ShadowMode;
 import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.PlayerState;
 import lombok.extern.slf4j.Slf4j;
@@ -31,10 +28,9 @@ import java.util.Map;
  * list: twelve item id varps, newest first, each with the day it was obtained.
  * <p>
  * Unlike the chat message and the popup this carries the item id rather than a
- * name, works with both notification settings off, and still holds items
- * obtained while the plugin was not running. It is unproven in a live client,
- * so it only credits items when the manifest switches it on; until then it
- * observes and writes what it would have done to the diagnostics log.
+ * name, so ambiguous names are no problem, and still holds items obtained
+ * while the plugin was not running. The varps change in the same tick as the
+ * item is credited, for every source, including ones with no loot event.
  * <p>
  * See docs/loot-tracking.md.
  */
@@ -69,9 +65,6 @@ public class CollectionLastItemSubscriber {
     private RuneProfileConfig config;
 
     @Inject
-    private ManifestService manifestService;
-
-    @Inject
     private PlayerDataService playerDataService;
 
     @Inject
@@ -79,9 +72,6 @@ public class CollectionLastItemSubscriber {
 
     @Inject
     private DiagnosticsLog diagnosticsLog;
-
-    @Inject
-    private DiagnosticsProbe diagnosticsProbe;
 
     // item id -> day obtained, as the varps last stood
     private Map<Integer, Integer> known = new LinkedHashMap<>();
@@ -159,14 +149,11 @@ public class CollectionLastItemSubscriber {
 
         if (diagnosticsLog.isEnabled()) {
             diagnosticsLog.write("LASTITEM", "settled: list=" + describe(current)
-                    + " stored_baseline=" + (baseline == null ? "none" : describe(baseline))
-                    + " " + diagnosticsProbe.clogCounts());
+                    + " stored_baseline=" + (baseline == null ? "none" : describe(baseline)));
         }
 
         if (current.isEmpty()) {
-            // Either nothing obtained yet or the varps are only sent while the
-            // log is open; later changes are still picked up
-            diagnosticsLog.count("lastitem.empty_at_login");
+            // Nothing obtained yet; later changes are still picked up
             known = current;
             return;
         }
@@ -174,7 +161,7 @@ public class CollectionLastItemSubscriber {
         if (baseline != null) {
             List<Integer> obtainedWhileAway = newItems(baseline, current);
             if (!obtainedWhileAway.isEmpty()) {
-                credit(obtainedWhileAway, current, "while-away");
+                credit(obtainedWhileAway, current, false);
             }
         }
 
@@ -190,57 +177,48 @@ public class CollectionLastItemSubscriber {
 
         if (diagnosticsLog.isEnabled()) {
             diagnosticsLog.write("LASTITEM", "changed: new=" + describeIds(added, current)
-                    + " list=" + describe(current)
-                    + " viewing_another_log=" + viewingAnotherLog
-                    + " " + diagnosticsProbe.clogCounts());
+                    + " viewing_another_log=" + viewingAnotherLog);
         }
 
         if (viewingAnotherLog) {
             // The overview of another player's log may be drawn from these same
             // varps, so nothing read now can be trusted or remembered
-            diagnosticsLog.count("lastitem.ignored_other_players_log");
             return;
         }
 
         if (added.size() > MAX_PLAUSIBLE_NEW_ITEMS) {
             diagnosticsLog.write("LASTITEM", "ignored: " + added.size() + " new items at once is not a drop");
-            diagnosticsLog.count("lastitem.ignored_bulk_change");
             known = current;
             storeBaseline(current);
             return;
         }
 
         if (!added.isEmpty()) {
-            credit(added, current, "live");
+            credit(added, current, true);
         }
 
         known = current;
         storeBaseline(current);
     }
 
-    private void credit(List<Integer> itemIds, Map<Integer, Integer> list, String reason) {
-        Manifest manifest = manifestService.getManifest();
-        boolean featureOn = !ShadowMode.ACTIVE && manifest != null && manifest.isNewItemVarpsEnabled();
-        boolean allowed = config.autosyncProfile() && PlayerState.isValidPlayerState(client);
+    /**
+     * @param live false for items obtained while the plugin was not running,
+     *             whose loot is not coming
+     */
+    private void credit(List<Integer> itemIds, Map<Integer, Integer> list, boolean live) {
+        if (!config.autosyncProfile() || !PlayerState.isValidPlayerState(client)) {
+            return;
+        }
 
         for (Integer itemId : itemIds) {
-            diagnosticsProbe.noteLastItemVarpItem(itemId);
-            diagnosticsLog.count("lastitem.new_items");
+            playerDataService.storeNewItem(itemId, live);
             if (diagnosticsLog.isEnabled()) {
-                diagnosticsLog.write("LASTITEM", (featureOn && allowed ? "credited" : "would credit")
-                        + " (" + reason + ") " + itemId + " " + diagnosticsProbe.itemName(itemId)
-                        + " day=" + list.get(itemId)
-                        + " feature_on=" + featureOn + " allowed=" + allowed);
-            }
-
-            if (featureOn && allowed) {
-                playerDataService.storeNewItem(itemId);
+                diagnosticsLog.write("LASTITEM", "credited (" + (live ? "live" : "while-away") + ") " + itemId
+                        + " " + diagnosticsLog.itemName(itemId) + " day=" + list.get(itemId));
             }
         }
 
-        if (featureOn && allowed) {
-            autoSyncScheduler.startRapidSync("collection-last-item");
-        }
+        autoSyncScheduler.startRapidSync("collection-last-item");
     }
 
     /** Ids in {@code current} that {@code previous} did not hold, newest first. */
@@ -293,14 +271,8 @@ public class CollectionLastItemSubscriber {
      * not running show up as new at the next login.
      */
     private void storeBaseline(Map<Integer, Integer> list) {
-        if (!PlayerState.isValidPlayerState(client) || configManager.getRSProfileKey() == null) {
-            return;
-        }
-
-        // Nothing is kept for players the feature is not switched on for
-        Manifest manifest = manifestService.getManifest();
-        boolean featureOn = manifest != null && manifest.isNewItemVarpsEnabled();
-        if (!featureOn && !diagnosticsLog.isEnabled()) {
+        if (!config.autosyncProfile() || !PlayerState.isValidPlayerState(client)
+                || configManager.getRSProfileKey() == null) {
             return;
         }
 
@@ -317,7 +289,7 @@ public class CollectionLastItemSubscriber {
     private String describe(Map<Integer, Integer> list) {
         List<String> entries = new ArrayList<>();
         for (Map.Entry<Integer, Integer> entry : list.entrySet()) {
-            entries.add(entry.getKey() + " " + diagnosticsProbe.itemName(entry.getKey()) + " day=" + entry.getValue());
+            entries.add(entry.getKey() + " " + diagnosticsLog.itemName(entry.getKey()) + " day=" + entry.getValue());
         }
         return entries.toString();
     }
@@ -325,7 +297,7 @@ public class CollectionLastItemSubscriber {
     private String describeIds(List<Integer> itemIds, Map<Integer, Integer> list) {
         List<String> entries = new ArrayList<>();
         for (Integer itemId : itemIds) {
-            entries.add(itemId + " " + diagnosticsProbe.itemName(itemId) + " day=" + list.get(itemId));
+            entries.add(itemId + " " + diagnosticsLog.itemName(itemId) + " day=" + list.get(itemId));
         }
         return entries.toString();
     }

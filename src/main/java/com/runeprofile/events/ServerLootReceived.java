@@ -22,7 +22,9 @@ public class ServerLootReceived {
         /** Script 7198 — named events. */
         EVENT,
         /** A reward interface read directly, not from a loot script. */
-        INTERFACE
+        INTERFACE,
+        /** RuneLite's Loot Tracker, for what the two above do not cover. */
+        LOOT_TRACKER
     }
 
     private final SourceType sourceType;

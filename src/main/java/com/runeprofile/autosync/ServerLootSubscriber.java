@@ -2,7 +2,6 @@ package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.events.ServerLootReceived;
-import com.runeprofile.diagnostics.ShadowMode;
 import com.runeprofile.utils.DiagnosticsLog;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
@@ -178,6 +177,7 @@ public class ServerLootSubscriber {
 
     @Subscribe
     public void onGameTick(GameTick gameTick) {
+        diagnosticsLog.setTick(client.getTickCount());
         flush();
         warnIfFeedDisabled();
     }
@@ -246,10 +246,6 @@ public class ServerLootSubscriber {
         }
 
         diagnosticsLog.write("WARN", "in-game loot tracker is disabled, the server loot feed is silent");
-        if (ShadowMode.ACTIVE) {
-            // The released plugin does not depend on the feed and says nothing
-            return;
-        }
         client.addChatMessage(ChatMessageType.CONSOLE, "RuneProfile",
                 "RuneProfile can't track drops while the in-game setting 'Loot Tracker - Track loot' is off. "
                         + "It can be enabled in the official client or on mobile.", "RuneProfile");
