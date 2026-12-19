@@ -216,14 +216,14 @@ public class ServerLootSubscriber {
         pendingEventId = -1;
     }
 
+    private int lastLoggedFeedDisabled = -1;
+
     /**
      * Tells the player once per session when the in-game loot tracker setting is
      * off, because both valuable drops and collection log quantities go silent
      * without it. The toggle is only reachable from the official client or
      * mobile.
      */
-    private int lastLoggedFeedDisabled = -1;
-
     private void warnIfFeedDisabled() {
         if (checkedFeed || loggedInTick < 0 || client.getTickCount() < loggedInTick + FEED_CHECK_DELAY_TICKS) {
             return;
@@ -237,7 +237,7 @@ public class ServerLootSubscriber {
             diagnosticsLog.write("LOOT", "feed check: loottracker_disabled=" + feedDisabled);
         }
 
-        if (client.getVarbitValue(VarbitID.OPTION_LOOTTRACKER_DISABLED) != 1) {
+        if (feedDisabled != 1) {
             return;
         }
 

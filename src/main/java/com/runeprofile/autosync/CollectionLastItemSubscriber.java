@@ -153,14 +153,22 @@ public class CollectionLastItemSubscriber {
         }
 
         if (current.isEmpty()) {
-            // Nothing obtained yet; later changes are still picked up
-            known = current;
+            // Nothing obtained yet, or not sent yet: later changes are compared
+            // with last session's list
+            known = baseline != null ? baseline : current;
             return;
         }
 
         if (baseline != null) {
             List<Integer> obtainedWhileAway = newItems(baseline, current);
-            if (!obtainedWhileAway.isEmpty()) {
+            if (!isShift(baseline, current, obtainedWhileAway)) {
+                if (current.size() < baseline.size()) {
+                    // Still filling in; the rest arrives as a change
+                    known = baseline;
+                    return;
+                }
+                diagnosticsLog.write("LASTITEM", "not credited: list is not last session's with new items in front");
+            } else if (!obtainedWhileAway.isEmpty()) {
                 credit(obtainedWhileAway, current, false);
             }
         }
@@ -183,6 +191,18 @@ public class CollectionLastItemSubscriber {
         if (viewingAnotherLog) {
             // The overview of another player's log may be drawn from these same
             // varps, so nothing read now can be trusted or remembered
+            return;
+        }
+
+        if (!isShift(known, current, added)) {
+            if (current.size() < known.size()) {
+                // Part of the list read as empty, as on a world hop: wait for the rest
+                diagnosticsLog.write("LASTITEM", "ignored: partial list of " + current.size());
+                return;
+            }
+            diagnosticsLog.write("LASTITEM", "not credited: list is not the last one with new items in front");
+            known = current;
+            storeBaseline(current);
             return;
         }
 
@@ -219,6 +239,27 @@ public class CollectionLastItemSubscriber {
         }
 
         autoSyncScheduler.startRapidSync("collection-last-item");
+    }
+
+    /**
+     * Whether {@code current} is {@code previous} with {@code added} pushed in
+     * front, the oldest falling off the end: how the game updates the list.
+     * Anything else is a list being sent or reset, not items being obtained.
+     */
+    static boolean isShift(Map<Integer, Integer> previous, Map<Integer, Integer> current, List<Integer> added) {
+        List<Integer> before = new ArrayList<>(previous.keySet());
+        List<Integer> after = new ArrayList<>(current.keySet());
+        int shift = added.size();
+        if (after.size() != Math.min(SLOTS, before.size() + shift)) {
+            return false;
+        }
+        for (int i = 0; i < after.size(); i++) {
+            boolean expected = i < shift ? added.contains(after.get(i)) : after.get(i).equals(before.get(i - shift));
+            if (!expected) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Ids in {@code current} that {@code previous} did not hold, newest first. */

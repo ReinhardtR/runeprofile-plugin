@@ -258,11 +258,13 @@ public class RuneProfilePlugin extends Plugin {
         diagnosticsLog.write("SYNC", "start (" + eventSource + ") auto=" + isAutoSync);
 
         return playerDataService.getPlayerDataAsync().thenCompose((data) -> {
+                    // Set first: building the data took the pending increases,
+                    // and a failure must be able to hand them back
+                    sentData.set(data);
                     // sanity check: a player reported syncs going through on invalid worlds
                     if (!PlayerState.isValidPlayerState(client)) {
                         throw new IllegalStateException("Invalid player state after fetching player data");
                     }
-                    sentData.set(data);
                     return runeProfileApiClient.updateProfileAsync(data, eventSource)
                             .thenApply((result) -> {
                                 if (result != null && result.isCreated()) {
@@ -283,6 +285,7 @@ public class RuneProfilePlugin extends Plugin {
                         // Increases are relative, so they go back to the
                         // pending pile for the next sync rather than be lost
                         playerDataService.onSyncFailed(sentData.get());
+                        autoSyncScheduler.onSyncFinished(false);
 
                         diagnosticsLog.write("SYNC", "failed (" + eventSource + ") after "
                                 + (System.currentTimeMillis() - startedAt) + "ms: " + errorMessage
@@ -314,6 +317,7 @@ public class RuneProfilePlugin extends Plugin {
                     // Only drops what this sync sent — anything obtained while it
                     // was in flight stays pending for the next one
                     playerDataService.onSyncSucceeded(data);
+                    autoSyncScheduler.onSyncFinished(true);
                     eventBus.post(new ProfileUpdated());
 
                     if (followUpRequested) {

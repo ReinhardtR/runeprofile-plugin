@@ -41,6 +41,10 @@ public class AutoSyncScheduler {
     // the hourly sync, and the hourly sync cannot hold back increases.
     private ScheduledFuture<?> deltaSyncFuture;
     private long deltaBatchStartedAt = -1;
+    // Failed syncs since the last success; increases handed back are retried
+    // a couple of times, then wait for the next sync of any kind
+    private int failedSyncsInARow;
+    private static final int MAX_DELTA_RETRIES = 2;
 
     // Store remaining time when paused on logout (in milliseconds)
     private static final TimeUnit PAUSE_TIME_UNIT = TimeUnit.SECONDS;
@@ -124,6 +128,16 @@ public class AutoSyncScheduler {
 
         long delay = Math.max(0, DeltaSyncTiming.dueAt(deltaBatchStartedAt, now) - now);
         deltaSyncFuture = scheduledExecutorService.schedule(this::syncDeltas, delay, TimeUnit.MILLISECONDS);
+    }
+
+    public synchronized void onSyncFinished(boolean succeeded) {
+        if (succeeded) {
+            failedSyncsInARow = 0;
+            return;
+        }
+        if (++failedSyncsInARow <= MAX_DELTA_RETRIES && playerDataService.getPendingItemDeltaCount() > 0) {
+            scheduleDeltaSyncIfIdle();
+        }
     }
 
     private synchronized void scheduleDeltaSyncIfIdle() {

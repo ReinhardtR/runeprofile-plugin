@@ -115,19 +115,24 @@ read corrects.
 | nothing | 1 | `itemDeltas: 1` |
 
 The fourth row covers a raid crediting its unique before the chest is opened.
-The first loot of a newly listed item within 30 minutes is treated as that drop,
-and only what it holds beyond the synced quantity counts. Items listed while the
-plugin was not running expect no loot.
+The first loot of a newly listed item is treated as that drop, and only what it
+holds beyond the synced quantity counts: within 30 minutes for a chest or a Loot
+Tracker event, within 10 seconds for anything else, so a kill shortly after a
+shop or quest obtain still counts as a duplicate. Items listed while the plugin
+was not running expect no loot.
 
-A full log read replaces pending increases for every item it names. Increases
-leave the pending pile when a payload is built and go back on failure, unless a
-log read replaced them meanwhile, so none is sent twice.
+A full log read's counts apply when the read finishes, together with dropping
+the pending increases for every item it names. Increases leave the pending pile
+when a payload is built and go back on failure, except for items a log read
+replaced meanwhile, and none after an account switch, so none is sent twice.
 
 ### When it syncs — `AutoSyncScheduler`
 
 - A new item syncs about 3 seconds later.
 - Increases wait for 3 minutes without new ones, at most 10 minutes from the
-  first, so a kill streak is one request. Any earlier sync carries them.
+  first, so a kill streak is one request. Any earlier sync carries them. After a
+  failed sync, increases handed back are retried on the same timer, at most
+  twice in a row; after that they wait for the next sync of any kind.
 - Increases survive a logout and are sent after the next login. They are dropped
   when the client switches to another account.
 
@@ -147,7 +152,10 @@ colour tags.
 
 Nothing is read while another player's log is open through a POH adventure log,
 and more than six new entries at once is treated as the list being replaced
-rather than as drops.
+rather than as drops. The game updates the list by pushing new items in front
+and dropping the oldest; anything else (a world hop briefly zeroes the varps, a
+list arriving in parts) credits nothing, and a list shorter than the last one is
+not remembered, so the rest arriving later does not look new.
 
 ## Reading the full log
 

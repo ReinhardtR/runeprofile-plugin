@@ -43,6 +43,10 @@ class UnclaimedChestLoot {
         leftInstanceSinceRead = true;
     }
 
+    boolean hasRead(int containerId) {
+        return readContents.containsKey(containerId);
+    }
+
     void onEmptied(int containerId) {
         readContents.remove(containerId);
     }

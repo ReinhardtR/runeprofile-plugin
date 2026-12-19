@@ -125,7 +125,7 @@ public class RewardContainerSubscriber {
 
     @Subscribe
     public void onItemContainerChanged(ItemContainerChanged event) {
-        if (readContainer(event.getContainerId()).isEmpty()) {
+        if (unclaimedChestLoot.hasRead(event.getContainerId()) && isEmpty(event.getItemContainer())) {
             unclaimedChestLoot.onEmptied(event.getContainerId());
         }
 
@@ -162,6 +162,18 @@ public class RewardContainerSubscriber {
         }
 
         eventBus.post(event);
+    }
+
+    private static boolean isEmpty(ItemContainer container) {
+        if (container == null) {
+            return true;
+        }
+        for (Item item : container.getItems()) {
+            if (item.getId() > -1 && item.getQuantity() > 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private List<ItemStack> readContainer(int containerId) {
