@@ -31,7 +31,7 @@ public class CollectionLogItemsTest {
 
     @Test
     public void duplicateIsSentAsAnIncrease() {
-        items.addLoot(WHIP, 1, NOW);
+        items.addLoot(WHIP, 1, false, NOW);
 
         CollectionLogItems.Payload payload = sync();
 
@@ -52,7 +52,7 @@ public class CollectionLogItemsTest {
 
     @Test
     public void lootBeforeTheNewItemIsItsQuantity() {
-        items.addLoot(SHARDS, 93, NOW);
+        items.addLoot(SHARDS, 93, false, NOW);
         items.creditNewItem(SHARDS, true, NOW);
 
         CollectionLogItems.Payload payload = sync();
@@ -64,7 +64,7 @@ public class CollectionLogItemsTest {
     @Test
     public void lootAfterTheNewItemIsTheSameDrop() {
         items.creditNewItem(WHIP, true, NOW);
-        items.addLoot(WHIP, 1, NOW + 1000);
+        items.addLoot(WHIP, 1, false, NOW + 1000);
 
         CollectionLogItems.Payload payload = sync();
 
@@ -78,7 +78,7 @@ public class CollectionLogItemsTest {
         items.creditNewItem(WHIP, true, NOW);
         sync();
 
-        assertEquals(0, items.addLoot(WHIP, 1, NOW + 60_000));
+        assertEquals(0, items.addLoot(WHIP, 1, true, NOW + 60_000));
         assertEquals(0, items.pendingDeltaCount());
     }
 
@@ -87,7 +87,7 @@ public class CollectionLogItemsTest {
         items.creditNewItem(SHARDS, true, NOW);
         sync();
 
-        assertEquals(92, items.addLoot(SHARDS, 93, NOW + 60_000));
+        assertEquals(92, items.addLoot(SHARDS, 93, true, NOW + 60_000));
         assertEquals(map(SHARDS, 92), items.pendingDeltas());
     }
 
@@ -95,9 +95,9 @@ public class CollectionLogItemsTest {
     public void onlyTheFirstLootAfterANewItemIsAbsorbed() {
         items.creditNewItem(WHIP, true, NOW);
         sync();
-        items.addLoot(WHIP, 1, NOW + 1000);
+        items.addLoot(WHIP, 1, false, NOW + 1000);
 
-        assertEquals(1, items.addLoot(WHIP, 1, NOW + 2000));
+        assertEquals(1, items.addLoot(WHIP, 1, false, NOW + 2000));
     }
 
     @Test
@@ -105,7 +105,39 @@ public class CollectionLogItemsTest {
         items.creditNewItem(WHIP, true, NOW);
         sync();
 
-        assertEquals(1, items.addLoot(WHIP, 1, NOW + CollectionLogItems.NEW_ITEM_LOOT_WINDOW_MILLIS + 1));
+        assertEquals(1, items.addLoot(WHIP, 1, false, NOW + CollectionLogItems.NEW_ITEM_LOOT_WINDOW_MILLIS + 1));
+    }
+
+    // A shop or quest item has no loot event; a kill shortly after is a duplicate
+    @Test
+    public void npcLootSoonAfterTheNewItemIsADuplicate() {
+        items.creditNewItem(WHIP, true, NOW);
+        sync();
+
+        assertEquals(1, items.addLoot(WHIP, 1, false, NOW + 60_000));
+    }
+
+    @Test
+    public void failedSyncAfterAnAccountSwitchHandsNothingBack() {
+        items.addLoot(WHIP, 1, false, NOW);
+        CollectionLogItems.Payload payload = items.buildPayload();
+        items.clear();
+
+        items.onSyncFailed(payload);
+
+        assertEquals(0, items.pendingDeltaCount());
+    }
+
+    @Test
+    public void failedSyncKeepsIncreasesATransmitDidNotCarry() {
+        items.addLoot(WHIP, 1, false, NOW);
+        items.addLoot(SHARDS, 5, false, NOW);
+        CollectionLogItems.Payload payload = items.buildPayload();
+        items.onTransmitted(map(WHIP, 7));
+
+        items.onSyncFailed(payload);
+
+        assertEquals(map(SHARDS, 5), items.pendingDeltas());
     }
 
     @Test
@@ -113,14 +145,13 @@ public class CollectionLogItemsTest {
         items.creditNewItem(WHIP, false, NOW);
         sync();
 
-        assertEquals(1, items.addLoot(WHIP, 1, NOW + 1000));
+        assertEquals(1, items.addLoot(WHIP, 1, false, NOW + 1000));
     }
 
     @Test
     public void transmitReplacesPendingIncreasesForItsItems() {
-        items.addLoot(WHIP, 1, NOW);
-        items.addLoot(SHARDS, 5, NOW);
-        items.storeTransmitted(WHIP, 7);
+        items.addLoot(WHIP, 1, false, NOW);
+        items.addLoot(SHARDS, 5, false, NOW);
         items.onTransmitted(map(WHIP, 7));
 
         CollectionLogItems.Payload payload = sync();
@@ -132,17 +163,15 @@ public class CollectionLogItemsTest {
     @Test
     public void chestOpenedAfterALogReadThatCountedItsNewItemAddsNothing() {
         items.creditNewItem(WHIP, true, NOW);
-        items.storeTransmitted(WHIP, 1);
         items.onTransmitted(map(WHIP, 1));
 
-        assertEquals(0, items.addLoot(WHIP, 1, NOW + 60_000));
+        assertEquals(0, items.addLoot(WHIP, 1, true, NOW + 60_000));
     }
 
     @Test
     public void lootAfterATransmitIsAddedToItsCount() {
-        items.storeTransmitted(WHIP, 7);
         items.onTransmitted(map(WHIP, 7));
-        items.addLoot(WHIP, 1, NOW);
+        items.addLoot(WHIP, 1, false, NOW);
 
         CollectionLogItems.Payload payload = sync();
 
@@ -152,9 +181,9 @@ public class CollectionLogItemsTest {
 
     @Test
     public void failedSyncHandsIncreasesBack() {
-        items.addLoot(WHIP, 1, NOW);
+        items.addLoot(WHIP, 1, false, NOW);
         CollectionLogItems.Payload payload = items.buildPayload();
-        items.addLoot(WHIP, 2, NOW);
+        items.addLoot(WHIP, 2, false, NOW);
 
         items.onSyncFailed(payload);
 
@@ -163,9 +192,8 @@ public class CollectionLogItemsTest {
 
     @Test
     public void failedSyncDropsIncreasesATransmitReplaced() {
-        items.addLoot(WHIP, 1, NOW);
+        items.addLoot(WHIP, 1, false, NOW);
         CollectionLogItems.Payload payload = items.buildPayload();
-        items.storeTransmitted(WHIP, 7);
         items.onTransmitted(map(WHIP, 7));
 
         items.onSyncFailed(payload);
@@ -175,11 +203,11 @@ public class CollectionLogItemsTest {
 
     @Test
     public void expectedFollowsSyncedIncreases() {
-        items.storeTransmitted(WHIP, 7);
+        items.onTransmitted(map(WHIP, 7));
         sync();
-        items.addLoot(WHIP, 1, NOW);
+        items.addLoot(WHIP, 1, false, NOW);
         sync();
-        items.addLoot(WHIP, 1, NOW);
+        items.addLoot(WHIP, 1, false, NOW);
 
         assertEquals(map(WHIP, 9), items.expected());
         assertTrue(!items.hasUnsyncedItems());

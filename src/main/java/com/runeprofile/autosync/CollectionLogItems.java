@@ -23,12 +23,14 @@ import java.util.Set;
  */
 class CollectionLogItems {
     /**
-     * How long after the game lists an item as new its loot may still show up.
-     * The log can credit an item before its chest is opened (a raid's purple),
-     * and that loot is the same drop rather than a duplicate. Unclaimed loot can
-     * wait longer than this; the next full log read corrects a count then.
+     * How long after the game lists an item as new its loot may still show up
+     * as the same drop rather than a duplicate. Loot events land within a tick
+     * or two of the credit, but the log can credit an item before its chest is
+     * opened (a raid's unique), so chests get longer. Unclaimed loot can wait
+     * longer still; the next full log read corrects a count then.
      */
-    static final long NEW_ITEM_LOOT_WINDOW_MILLIS = 30 * 60 * 1000;
+    static final long NEW_ITEM_LOOT_WINDOW_MILLIS = 10 * 1000;
+    static final long NEW_ITEM_CHEST_WINDOW_MILLIS = 30 * 60 * 1000;
 
     private static final class AwaitingLoot {
         final long creditedAt;
@@ -49,10 +51,10 @@ class CollectionLogItems {
     // item id -> quantity this session's syncs left on the server
     private final Map<Integer, Integer> synced = new HashMap<>();
 
-    // Bumped by every transmit, so increases a failed sync hands back are
-    // dropped when a transmit has replaced them meanwhile
-    private int transmitGeneration;
-    private int drainedAtGeneration;
+    // What happened since the last payload was built, so a failed sync does
+    // not hand back increases a transmit or an account switch replaced
+    private final Set<Integer> transmittedSinceDrain = new HashSet<>();
+    private boolean clearedSinceDrain;
 
     static final class Payload {
         final Map<Integer, Integer> items;
@@ -64,21 +66,19 @@ class CollectionLogItems {
         }
     }
 
-    synchronized void storeTransmitted(int itemId, int quantity) {
-        if (quantity > 0) {
-            stored.put(itemId, quantity);
-        }
-    }
-
     /**
-     * A transmit finished. Its quantities include everything looted before it,
-     * so whatever was pending for those items would count twice. A new item's
-     * drop is in its quantity too, even if the chest it sits in is opened later.
+     * A transmit finished. Its quantities are applied all at once, together
+     * with dropping what was pending for those items: they include everything
+     * looted before, so pending increases would count twice. A new item's drop
+     * is in its quantity too, even if the chest it sits in is opened later.
      */
     synchronized void onTransmitted(Map<Integer, Integer> transmitted) {
-        transmitGeneration++;
         for (Map.Entry<Integer, Integer> item : transmitted.entrySet()) {
             int itemId = item.getKey();
+            if (item.getValue() > 0) {
+                stored.put(itemId, item.getValue());
+            }
+            transmittedSinceDrain.add(itemId);
             deltas.remove(itemId);
             newItemIds.remove(itemId);
             AwaitingLoot awaiting = awaitingLoot.get(itemId);
@@ -105,20 +105,27 @@ class CollectionLogItems {
     /**
      * Records looted log items.
      *
+     * @param fromChest loot read from a reward chest
      * @return the increase recorded, 0 when the loot was the drop that made the
      * item new and the server already has it
      */
-    synchronized int addLoot(int itemId, int quantity, long now) {
+    synchronized int addLoot(int itemId, int quantity, boolean fromChest, long now) {
         if (quantity <= 0) {
             return 0;
         }
 
-        AwaitingLoot awaiting = awaitingLoot.remove(itemId);
         int increase = quantity;
-        if (awaiting != null && now - awaiting.creditedAt <= NEW_ITEM_LOOT_WINDOW_MILLIS) {
-            // The drop that made the item new: only what it holds beyond the
-            // quantity already synced is an increase
-            increase = quantity - awaiting.sentQuantity;
+        AwaitingLoot awaiting = awaitingLoot.get(itemId);
+        if (awaiting != null) {
+            long age = now - awaiting.creditedAt;
+            if (age <= (fromChest ? NEW_ITEM_CHEST_WINDOW_MILLIS : NEW_ITEM_LOOT_WINDOW_MILLIS)) {
+                // The drop that made the item new: only what it holds beyond
+                // the quantity already synced is an increase
+                increase = quantity - awaiting.sentQuantity;
+                awaitingLoot.remove(itemId);
+            } else if (age > NEW_ITEM_CHEST_WINDOW_MILLIS) {
+                awaitingLoot.remove(itemId);
+            }
         }
 
         if (increase > 0) {
@@ -136,7 +143,8 @@ class CollectionLogItems {
         Map<Integer, Integer> items = new HashMap<>(stored);
         Map<Integer, Integer> increases = new HashMap<>(deltas);
         deltas.clear();
-        drainedAtGeneration = transmitGeneration;
+        transmittedSinceDrain.clear();
+        clearedSinceDrain = false;
 
         for (Integer itemId : newItemIds) {
             if (items.containsKey(itemId)) {
@@ -187,13 +195,18 @@ class CollectionLogItems {
         }
     }
 
-    /** Hands increases back to the next sync, unless a transmit replaced them. */
+    /**
+     * Hands increases back to the next sync, except those a transmit replaced
+     * meanwhile, and none after an account switch.
+     */
     synchronized void onSyncFailed(Payload sent) {
-        if (drainedAtGeneration != transmitGeneration) {
+        if (clearedSinceDrain) {
             return;
         }
         for (Map.Entry<Integer, Integer> increase : sent.deltas.entrySet()) {
-            deltas.merge(increase.getKey(), increase.getValue(), Integer::sum);
+            if (!transmittedSinceDrain.contains(increase.getKey())) {
+                deltas.merge(increase.getKey(), increase.getValue(), Integer::sum);
+            }
         }
     }
 
@@ -208,6 +221,8 @@ class CollectionLogItems {
         deltas.clear();
         awaitingLoot.clear();
         synced.clear();
+        transmittedSinceDrain.clear();
+        clearedSinceDrain = true;
     }
 
     synchronized void clearSynced() {

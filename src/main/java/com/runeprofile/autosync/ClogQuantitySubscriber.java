@@ -72,6 +72,9 @@ public class ClogQuantitySubscriber {
             return;
         }
 
+        // Chests and Loot Tracker events can come well after the item was credited
+        boolean fromChest = event.getSourceType() == ServerLootReceived.SourceType.INTERFACE
+                || event.getSourceType() == ServerLootReceived.SourceType.LOOT_TRACKER;
         boolean recorded = false;
         for (ItemStack itemStack : event.getItems()) {
             Integer itemId = unnotedItemId(itemStack.getId());
@@ -79,7 +82,7 @@ public class ClogQuantitySubscriber {
                 continue;
             }
 
-            int increase = playerDataService.addLoot(itemId, itemStack.getQuantity());
+            int increase = playerDataService.addLoot(itemId, itemStack.getQuantity(), fromChest);
             recorded |= increase > 0;
 
             if (diagnosticsLog.isEnabled()) {

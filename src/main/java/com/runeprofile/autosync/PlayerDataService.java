@@ -74,11 +74,6 @@ public class PlayerDataService {
         items.clearSynced();
     }
 
-    /** Records an authoritative quantity, as read from a collection log transmit. */
-    public void storeItem(int itemId, int quantity) {
-        items.storeTransmitted(itemId, quantity);
-    }
-
     /** A full transmit finished with these quantities. */
     public void onCollectionLogTransmitted(Map<Integer, Integer> transmitted) {
         items.onTransmitted(transmitted);
@@ -90,8 +85,8 @@ public class PlayerDataService {
     }
 
     /** See {@link CollectionLogItems#addLoot}. */
-    public int addLoot(int itemId, int quantity) {
-        return items.addLoot(itemId, quantity, System.currentTimeMillis());
+    public int addLoot(int itemId, int quantity, boolean fromChest) {
+        return items.addLoot(itemId, quantity, fromChest, System.currentTimeMillis());
     }
 
     public boolean hasUnsyncedItems() {
