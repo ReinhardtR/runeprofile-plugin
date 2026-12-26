@@ -1,6 +1,7 @@
 package com.runeprofile.panels;
 
 import com.runeprofile.RuneProfilePlugin;
+import com.runeprofile.data.CustomizePage;
 import com.runeprofile.utils.Utils;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
@@ -30,24 +31,10 @@ public class MainButtonsPanel extends JPanel {
         });
         wrapper.add(openProfileButton);
 
-        // Customize Profile
-        JButton customizeProfileButton = createButton("Customize Profile");
-        customizeProfileButton.addActionListener(e -> {
-            // Every click makes a new link, and only the last one works
-            customizeProfileButton.setEnabled(false);
-            plugin.openCustomizePageAsync().whenComplete((v, ex) -> SwingUtilities.invokeLater(() -> {
-                customizeProfileButton.setEnabled(true);
-                if (ex == null) return;
-                log.warn("Could not open the customize page", ex);
-                JOptionPane.showMessageDialog(
-                        this,
-                        Utils.getApiErrorMessage(ex, "Could not open the page. Please try again."),
-                        "Customize Profile",
-                        JOptionPane.ERROR_MESSAGE
-                );
-            }));
-        });
-        wrapper.add(customizeProfileButton);
+        // Customize Profile and Clan
+        for (CustomizePage page : CustomizePage.values()) {
+            wrapper.add(createCustomizeButton(plugin, page));
+        }
 
         // Delete Profile
         JButton deleteProfileButton = createButton("Delete Profile");
@@ -65,6 +52,26 @@ public class MainButtonsPanel extends JPanel {
         wrapper.add(deleteProfileButton);
 
         add(wrapper, BorderLayout.NORTH);
+    }
+
+    private JButton createCustomizeButton(RuneProfilePlugin plugin, CustomizePage page) {
+        JButton button = createButton(page.getTitle());
+        button.addActionListener(e -> {
+            // Every click makes a new link, and only the last one works
+            button.setEnabled(false);
+            plugin.openCustomizePageAsync(page).whenComplete((v, ex) -> SwingUtilities.invokeLater(() -> {
+                button.setEnabled(true);
+                if (ex == null) return;
+                log.warn("Could not open the customize page", ex);
+                JOptionPane.showMessageDialog(
+                        this,
+                        Utils.getApiErrorMessage(ex, "Could not open the page. Please try again."),
+                        page.getTitle(),
+                        JOptionPane.ERROR_MESSAGE
+                );
+            }));
+        });
+        return button;
     }
 
     private JButton createButton(String text) {
