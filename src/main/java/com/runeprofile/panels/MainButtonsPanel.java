@@ -5,6 +5,7 @@ import com.runeprofile.data.CustomizePage;
 import com.runeprofile.utils.Utils;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
+import net.runelite.api.Player;
 
 import javax.inject.Inject;
 import javax.swing.*;
@@ -28,7 +29,10 @@ public class MainButtonsPanel extends JPanel {
         // Open Profile
         JButton openProfileButton = createButton("Open Profile");
         openProfileButton.addActionListener(e -> {
-            String username = client.getLocalPlayer().getName();
+            // Null while hopping worlds
+            Player player = client.getLocalPlayer();
+            if (player == null) return;
+            String username = player.getName();
             if (username == null) return;
             Utils.openProfileInBrowser(username);
         });

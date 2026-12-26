@@ -78,12 +78,11 @@ public class LayoutPluginPanel extends JPanel {
      * is looking at.
      */
     public void onSessionStarted(boolean panelVisible) {
+        profileTabPanel.reset();
+        dropsTabPanel.reset();
         if (panelVisible) {
-            profileTabPanel.refresh(true);
-        } else {
-            profileTabPanel.markStale();
+            onPanelActivated();
         }
-        dropsTabPanel.markStale();
     }
 
     /**
@@ -91,6 +90,10 @@ public class LayoutPluginPanel extends JPanel {
      */
     public void onPanelActivated() {
         profileTabPanel.refresh(false);
+        // The tab group only adds the selected tab
+        if (dropsTabPanel.getParent() != null) {
+            dropsTabPanel.refresh(false);
+        }
     }
 
     /**
