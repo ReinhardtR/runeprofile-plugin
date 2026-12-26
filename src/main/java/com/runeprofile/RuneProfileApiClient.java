@@ -203,6 +203,20 @@ public class RuneProfileApiClient {
                 .thenApply((response) -> handleResponse(response, null));
     }
 
+    /**
+     * A link that logs the browser in to change how this profile looks. It works
+     * once and only for a few minutes, so it must not be logged or stored.
+     */
+    public CompletableFuture<CustomizeLink> getCustomizeLinkAsync(String accountHash) {
+        HttpUrl url = buildApiUrl("customize", "link");
+
+        JsonObject payload = new JsonObject();
+        payload.addProperty("id", accountHash);
+
+        return postHttpRequestAsync(url, gson.toJson(payload))
+                .thenApply((response) -> handleResponse(response, CustomizeLink.class));
+    }
+
     public CompletableFuture<Void> updateModelAsync(PlayerModelData data) {
         HttpUrl url = buildApiUrl("profiles", "models");
 
