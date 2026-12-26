@@ -78,9 +78,9 @@ public class MainButtonsPanel extends JPanel {
         JButton button = createButton(page.getTitle());
         button.addActionListener(e -> {
             // Every click makes a new link, and only the last one works
-            button.setEnabled(false);
+            setCustomizeButtonsEnabled(false);
             plugin.openCustomizePageAsync(page).whenComplete((v, ex) -> SwingUtilities.invokeLater(() -> {
-                button.setEnabled(true);
+                setCustomizeButtonsEnabled(true);
                 if (ex == null) return;
                 log.warn("Could not open the customize page", ex);
                 JOptionPane.showMessageDialog(
@@ -92,6 +92,11 @@ public class MainButtonsPanel extends JPanel {
             }));
         });
         return button;
+    }
+
+    private void setCustomizeButtonsEnabled(boolean enabled) {
+        customizeProfileButton.setEnabled(enabled);
+        customizeClanButton.setEnabled(enabled);
     }
 
     private JButton createButton(String text) {

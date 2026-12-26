@@ -98,7 +98,8 @@ public class RuneProfileApiClient {
     private CompletableFuture<Response> postHttpRequestAsync(HttpUrl url, String data) {
         RequestBody body = RequestBody.create(JSON_MEDIA_TYPE, data);
         Request request = buildApiRequest(url, builder -> builder.post(body)).build();
-        log.debug("Sending json request to = {}, data = {}", url.toString(), data);
+        // Not the data: it has the account id, which proves the profile is yours
+        log.debug("Sending json request to = {}", url);
         return executeHttpRequestAsync(okHttpClient, request);
     }
 
