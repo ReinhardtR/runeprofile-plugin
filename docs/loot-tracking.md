@@ -157,6 +157,30 @@ and dropping the oldest; anything else (a world hop briefly zeroes the varps, a
 list arriving in parts) credits nothing, and a list shorter than the last one is
 not remembered, so the rest arriving later does not look new.
 
+## Duplicate pets — `PetDropSubscriber`
+
+Pets have never been seen in a loot source, and a duplicate is not announced by
+the log. The game only prints "You have a funny feeling like you would have been
+followed...", without saying which pet, so `PetDropDetector` waits up to five
+ticks for something that names it, the way Dink does:
+
+1. "Untradeable drop: X", which needs the game setting **Untradeable loot
+   notifications**, or the log's own new item message;
+2. the clan broadcast, if it carries the player's own name;
+3. failing both, the boss whose loot came within a tick of the message, if only
+   one pet fits. Skilling and raid pets have no such fallback.
+
+The pet is then an increase of 1 and syncs after about 3 seconds. The server
+turns that into the pet activity. A pet that nothing named is not sent; the next
+full log read corrects the count, without an activity.
+
+First pets are left to the last-obtained list. A pet that was lost and obtained
+again prints the first-pet message but is not listed as new, so it counts as an
+increase too.
+
+Names, item ids and bosses come from the manifest's `pets`; an older manifest
+without them turns this off.
+
 ## Reading the full log
 
 Opening the collection log requests one full transmit (the Search op, the one

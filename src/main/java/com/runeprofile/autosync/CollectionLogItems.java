@@ -135,6 +135,15 @@ class CollectionLogItems {
     }
 
     /**
+     * Whether the game listed an item as new so recently that a drop now is that
+     * same one. Allows for a raid that lists it before its chest is opened.
+     */
+    synchronized boolean isJustListedAsNew(int itemId, long now) {
+        AwaitingLoot awaiting = awaitingLoot.get(itemId);
+        return awaiting != null && now - awaiting.creditedAt <= NEW_ITEM_CHEST_WINDOW_MILLIS;
+    }
+
+    /**
      * Builds the items and increases to send. Pending increases leave right
      * away, so a sync starting while this one is in flight cannot send them
      * again; {@link #onSyncFailed} hands them back.
