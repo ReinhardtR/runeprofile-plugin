@@ -98,7 +98,8 @@ public class RuneProfileApiClient {
     private CompletableFuture<Response> postHttpRequestAsync(HttpUrl url, String data) {
         RequestBody body = RequestBody.create(JSON_MEDIA_TYPE, data);
         Request request = buildApiRequest(url, builder -> builder.post(body)).build();
-        log.debug("Sending json request to = {}, data = {}", url.toString(), data);
+        // Not the data: it has the account id, which proves the profile is yours
+        log.debug("Sending json request to = {}", url);
         return executeHttpRequestAsync(okHttpClient, request);
     }
 
@@ -207,11 +208,12 @@ public class RuneProfileApiClient {
      * A link that logs the browser in to change how this profile looks. It works
      * once and only for a few minutes, so it must not be logged or stored.
      */
-    public CompletableFuture<CustomizeLink> getCustomizeLinkAsync(String accountHash) {
+    public CompletableFuture<CustomizeLink> getCustomizeLinkAsync(String accountHash, CustomizePage page) {
         HttpUrl url = buildApiUrl("customize", "link");
 
         JsonObject payload = new JsonObject();
         payload.addProperty("id", accountHash);
+        payload.addProperty("page", page.getKey());
 
         return postHttpRequestAsync(url, gson.toJson(payload))
                 .thenApply((response) -> handleResponse(response, CustomizeLink.class));

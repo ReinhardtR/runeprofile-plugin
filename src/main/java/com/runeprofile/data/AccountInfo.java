@@ -10,6 +10,7 @@ public class AccountInfo {
     private final String accountType;
     @Nullable
     private final String clanName;
+    private final boolean canCustomizeClan;
     private final String createdAt;
     private final String updatedAt;
 }

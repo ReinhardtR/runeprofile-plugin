@@ -27,7 +27,7 @@ dependencies {
 }
 
 group = 'com.runeprofile'
-version = '2.13.0'
+version = '2.14.0'
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release.set(11)

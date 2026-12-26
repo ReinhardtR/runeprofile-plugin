@@ -4,6 +4,7 @@ import com.google.inject.Provides;
 
 import com.runeprofile.autosync.*;
 import com.runeprofile.data.AddActivities;
+import com.runeprofile.data.CustomizePage;
 import com.runeprofile.data.UpdateProfileResult;
 import com.runeprofile.data.activities.Activity;
 import com.runeprofile.data.activities.ActivityData;
@@ -290,13 +291,13 @@ public class RuneProfilePlugin extends Plugin {
     /**
      * Opens the website, logged in to this profile, to change how it looks.
      */
-    public CompletableFuture<Void> openCustomizePageAsync() {
+    public CompletableFuture<Void> openCustomizePageAsync(CustomizePage page) {
         return playerDataService.getAccountIdAsync()
                 .thenCompose((accountId) -> {
                     if (accountId == null) {
                         throw new RuneProfileApiException("Log in to the game first.");
                     }
-                    return runeProfileApiClient.getCustomizeLinkAsync(accountId);
+                    return runeProfileApiClient.getCustomizeLinkAsync(accountId, page);
                 })
                 .thenAccept((link) -> LinkBrowser.browse(link.getUrl()));
     }
