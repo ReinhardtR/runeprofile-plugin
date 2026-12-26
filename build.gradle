@@ -27,7 +27,7 @@ dependencies {
 }
 
 group = 'com.runeprofile'
-version = '2.12.1'
+version = '2.13.0'
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release.set(11)
@@ -51,5 +51,39 @@ tasks.register('runClient', JavaExec) {
 
     if (project.hasProperty('localApi')) {
         systemProperty 'runeprofile.localApi', 'true'
+    }
+}
+
+/**
+ * The dev client as a zip, to test on a PC without this repo. Works on Windows,
+ * macOS and Linux. See docs/dev-client.md.
+ *
+ *   ./gradlew devClientZip           build/dev/runeprofile-dev-client.zip
+ */
+tasks.register('devClientJar', Jar) {
+    dependsOn 'testClasses'
+    archiveFileName = 'runeprofile-dev-client.jar'
+    destinationDirectory = layout.buildDirectory.dir('dev')
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    zip64 = true
+    manifest {
+        attributes('Main-Class': 'com.runeprofile.RuneProfilePluginTest', 'Multi-Release': 'true')
+    }
+    from sourceSets.main.output, sourceSets.test.output
+    from { configurations.testRuntimeClasspath.filter { it.name.endsWith('.jar') }.collect { zipTree(it) } }
+    // Signatures of the merged jars no longer match.
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', '**/module-info.class'
+}
+
+tasks.register('devClientZip', Zip) {
+    group = 'distribution'
+    description = 'Packs a dev client with the plugin loaded, to run on another PC.'
+    archiveFileName = 'runeprofile-dev-client.zip'
+    destinationDirectory = layout.buildDirectory.dir('dev')
+    into 'runeprofile-dev-client'
+    from tasks.named('devClientJar')
+    from('dev-client') {
+        filter(org.apache.tools.ant.filters.FixCrLfFilter,
+                eol: org.apache.tools.ant.filters.FixCrLfFilter.CrLf.newInstance('crlf'))
     }
 }
