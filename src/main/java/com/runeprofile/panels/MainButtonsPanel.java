@@ -30,6 +30,25 @@ public class MainButtonsPanel extends JPanel {
         });
         wrapper.add(openProfileButton);
 
+        // Customize Profile
+        JButton customizeProfileButton = createButton("Customize Profile");
+        customizeProfileButton.addActionListener(e -> {
+            // Every click makes a new link, and only the last one works
+            customizeProfileButton.setEnabled(false);
+            plugin.openCustomizePageAsync().whenComplete((v, ex) -> SwingUtilities.invokeLater(() -> {
+                customizeProfileButton.setEnabled(true);
+                if (ex == null) return;
+                log.warn("Could not open the customize page", ex);
+                JOptionPane.showMessageDialog(
+                        this,
+                        Utils.getApiErrorMessage(ex, "Could not open the page. Please try again."),
+                        "Customize Profile",
+                        JOptionPane.ERROR_MESSAGE
+                );
+            }));
+        });
+        wrapper.add(customizeProfileButton);
+
         // Delete Profile
         JButton deleteProfileButton = createButton("Delete Profile");
         deleteProfileButton.addActionListener(e -> {
