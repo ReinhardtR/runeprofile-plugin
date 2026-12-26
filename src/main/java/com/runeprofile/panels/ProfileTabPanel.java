@@ -39,6 +39,7 @@ public class ProfileTabPanel extends JPanel {
     private final JLabel createdValue = createValueLabel();
     private final JLabel updatedValue = createValueLabel();
     private JPanel clanRow;
+    private final MainButtonsPanel mainButtonsPanel;
 
     private final JTextArea errorText = Utils.createParagraph("");
     private JButton createProfileButton;
@@ -52,11 +53,12 @@ public class ProfileTabPanel extends JPanel {
         this.apiClient = apiClient;
         this.playerDataService = playerDataService;
         this.eventBus = eventBus;
+        this.mainButtonsPanel = mainButtonsPanel;
 
         setLayout(cardLayout);
 
         add(buildLoadingCard(), CARD_LOADING);
-        add(buildInfoCard(mainButtonsPanel), CARD_INFO);
+        add(buildInfoCard(), CARD_INFO);
         add(buildNoProfileCard(), CARD_NO_PROFILE);
         add(buildErrorCard(), CARD_ERROR);
 
@@ -136,12 +138,13 @@ public class ProfileTabPanel extends JPanel {
         boolean hasClan = account.getClanName() != null && !account.getClanName().isEmpty();
         clanValue.setText(hasClan ? account.getClanName() : "");
         clanRow.setVisible(hasClan);
+        mainButtonsPanel.setCanCustomizeClan(account.isCanCustomizeClan());
 
         createdValue.setText(Utils.formatTimestamp(account.getCreatedAt()));
         updatedValue.setText(Utils.formatTimestamp(account.getUpdatedAt()));
     }
 
-    private JPanel buildInfoCard(MainButtonsPanel mainButtonsPanel) {
+    private JPanel buildInfoCard() {
         JPanel card = new JPanel();
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
         card.setBorder(new EmptyBorder(10, 10, 10, 10));
@@ -164,7 +167,6 @@ public class ProfileTabPanel extends JPanel {
         card.add(Box.createVerticalStrut(10));
 
         mainButtonsPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        mainButtonsPanel.setMaximumSize(new Dimension(Short.MAX_VALUE, mainButtonsPanel.getPreferredSize().height));
         card.add(mainButtonsPanel);
 
         card.add(Box.createVerticalGlue());

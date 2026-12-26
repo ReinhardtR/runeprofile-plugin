@@ -12,10 +12,13 @@ import java.awt.*;
 
 @Slf4j
 public class MainButtonsPanel extends JPanel {
+    private final JPanel wrapper = new JPanel(new GridLayout(0, 1, 0, 6));
+    private final JButton customizeProfileButton;
+    private final JButton customizeClanButton;
+
     @Inject
     public MainButtonsPanel(RuneProfilePlugin plugin, Client client) {
         setLayout(new BorderLayout());
-        JPanel wrapper = new JPanel(new GridLayout(0, 1, 0, 6));
 
         // Update Model
         JButton updateModelButton = createButton("Update Player Model");
@@ -31,10 +34,12 @@ public class MainButtonsPanel extends JPanel {
         });
         wrapper.add(openProfileButton);
 
-        // Customize Profile and Clan
-        for (CustomizePage page : CustomizePage.values()) {
-            wrapper.add(createCustomizeButton(plugin, page));
-        }
+        // Customize Profile
+        customizeProfileButton = createCustomizeButton(plugin, CustomizePage.PROFILE);
+        wrapper.add(customizeProfileButton);
+
+        // Customize Clan, added once we know the player may do that
+        customizeClanButton = createCustomizeButton(plugin, CustomizePage.CLAN);
 
         // Delete Profile
         JButton deleteProfileButton = createButton("Delete Profile");
@@ -52,6 +57,21 @@ public class MainButtonsPanel extends JPanel {
         wrapper.add(deleteProfileButton);
 
         add(wrapper, BorderLayout.NORTH);
+    }
+
+    public void setCanCustomizeClan(boolean canCustomizeClan) {
+        // Added and removed, because the grid keeps a gap for hidden buttons
+        wrapper.remove(customizeClanButton);
+        if (canCustomizeClan) {
+            wrapper.add(customizeClanButton, wrapper.getComponentZOrder(customizeProfileButton) + 1);
+        }
+        revalidate();
+        repaint();
+    }
+
+    @Override
+    public Dimension getMaximumSize() {
+        return new Dimension(Short.MAX_VALUE, getPreferredSize().height);
     }
 
     private JButton createCustomizeButton(RuneProfilePlugin plugin, CustomizePage page) {
