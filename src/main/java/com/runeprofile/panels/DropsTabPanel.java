@@ -28,7 +28,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 public class DropsTabPanel extends JPanel {
@@ -43,10 +42,10 @@ public class DropsTabPanel extends JPanel {
     private final JTextArea statusText = Utils.createParagraph("");
     private final JPanel listPanel = new JPanel();
 
-    private final AtomicBoolean fetchInFlight = new AtomicBoolean(false);
-    private volatile boolean stale = true;
-    private volatile String accountId;
+    private final FetchState fetches = new FetchState();
 
+    // Of the account the drops below are from
+    private String accountId;
     private final List<ActivityRecord> records = new ArrayList<>();
     private final Map<Integer, String> itemNames = new HashMap<>();
 
@@ -112,25 +111,32 @@ public class DropsTabPanel extends JPanel {
 
     @Subscribe
     public void onProfileCreated(ProfileCreated event) {
-        markStale();
+        fetches.markStale();
     }
 
     @Subscribe
     public void onProfileDeleted(ProfileDeleted event) {
-        markStale();
+        fetches.markStale();
     }
 
-    public void markStale() {
-        stale = true;
+    /**
+     * For when this may be another account than the one it shows.
+     */
+    public void reset() {
+        fetches.reset();
+        SwingUtilities.invokeLater(() -> {
+            records.clear();
+            listPanel.removeAll();
+            setStatus(null, Color.GRAY);
+            revalidate();
+            repaint();
+        });
     }
 
     public void refresh(boolean force) {
-        if (!force && !stale) return;
-        fetchDrops();
-    }
-
-    private void fetchDrops() {
-        if (!fetchInFlight.compareAndSet(false, true)) return;
+        if (force) fetches.markStale();
+        int fetch = fetches.start(false);
+        if (fetch == 0) return;
 
         SwingUtilities.invokeLater(() -> {
             listPanel.removeAll();
@@ -142,16 +148,15 @@ public class DropsTabPanel extends JPanel {
         playerDataService.getAccountIdAsync().thenAccept((id) -> {
             if (id == null) {
                 // not logged in yet - a refresh is triggered again on the next tab open
-                fetchInFlight.set(false);
+                if (!fetches.finish(fetch, false)) return;
                 log.debug("Account id not available yet, skipping drops fetch");
                 SwingUtilities.invokeLater(() -> setStatus(null, Color.GRAY));
                 return;
             }
 
-            this.accountId = id;
             apiClient.getValuableDropsAsync(id, DROPS_LIMIT)
                 .whenComplete((result, ex) -> {
-                    fetchInFlight.set(false);
+                    if (!fetches.finish(fetch, ex == null)) return;
 
                     if (ex != null) {
                         log.warn("Failed to load valuable drops", ex);
@@ -165,8 +170,7 @@ public class DropsTabPanel extends JPanel {
                         return;
                     }
 
-                    stale = false;
-                    resolveItemNames(result);
+                    resolveItemNames(fetch, id, result);
                 });
         });
     }
@@ -174,7 +178,7 @@ public class DropsTabPanel extends JPanel {
     /**
      * Item names are resolved on the client thread, then the list is rebuilt on the EDT.
      */
-    private void resolveItemNames(List<ActivityRecord> fetchedRecords) {
+    private void resolveItemNames(int fetch, String fetchedAccountId, List<ActivityRecord> fetchedRecords) {
         clientThread.invokeLater(() -> {
             Map<Integer, String> names = new HashMap<>();
             for (ActivityRecord record : fetchedRecords) {
@@ -185,6 +189,8 @@ public class DropsTabPanel extends JPanel {
             }
 
             SwingUtilities.invokeLater(() -> {
+                if (!fetches.isLatest(fetch)) return;
+                accountId = fetchedAccountId;
                 records.clear();
                 records.addAll(fetchedRecords);
                 itemNames.clear();
@@ -293,6 +299,8 @@ public class DropsTabPanel extends JPanel {
     }
 
     private void confirmAndDelete(ActivityRecord record, JButton deleteButton) {
+        // Now, as the account can change while the dialog is open
+        String recordAccountId = accountId;
         int itemId = record.getData().getItemId();
         String itemName = itemNames.getOrDefault(itemId, "this drop");
 
@@ -307,7 +315,7 @@ public class DropsTabPanel extends JPanel {
 
         deleteButton.setEnabled(false);
 
-        apiClient.deleteActivityAsync(accountId, record.getId())
+        apiClient.deleteActivityAsync(recordAccountId, record.getId())
                 .whenComplete((result, ex) -> SwingUtilities.invokeLater(() -> {
                     if (ex != null) {
                         log.warn("Failed to delete activity", ex);

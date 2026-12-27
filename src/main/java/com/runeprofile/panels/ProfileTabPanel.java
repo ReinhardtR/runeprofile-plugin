@@ -17,7 +17,6 @@ import javax.inject.Inject;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 public class ProfileTabPanel extends JPanel {
@@ -38,13 +37,14 @@ public class ProfileTabPanel extends JPanel {
     private final JLabel clanValue = createValueLabel();
     private final JLabel createdValue = createValueLabel();
     private final JLabel updatedValue = createValueLabel();
+    private JPanel infoContainer;
     private JPanel clanRow;
+    private final MainButtonsPanel mainButtonsPanel;
 
     private final JTextArea errorText = Utils.createParagraph("");
     private JButton createProfileButton;
 
-    private final AtomicBoolean fetchInFlight = new AtomicBoolean(false);
-    private volatile boolean loadedOnce = false;
+    private final FetchState fetches = new FetchState();
 
     @Inject
     public ProfileTabPanel(RuneProfilePlugin plugin, RuneProfileApiClient apiClient, PlayerDataService playerDataService, EventBus eventBus, MainButtonsPanel mainButtonsPanel) {
@@ -52,11 +52,12 @@ public class ProfileTabPanel extends JPanel {
         this.apiClient = apiClient;
         this.playerDataService = playerDataService;
         this.eventBus = eventBus;
+        this.mainButtonsPanel = mainButtonsPanel;
 
         setLayout(cardLayout);
 
         add(buildLoadingCard(), CARD_LOADING);
-        add(buildInfoCard(mainButtonsPanel), CARD_INFO);
+        add(buildInfoCard(), CARD_INFO);
         add(buildNoProfileCard(), CARD_NO_PROFILE);
         add(buildErrorCard(), CARD_ERROR);
 
@@ -81,15 +82,18 @@ public class ProfileTabPanel extends JPanel {
         refresh(true);
     }
 
-    public void markStale() {
-        loadedOnce = false;
+    /**
+     * For when this may be another account than the one it shows.
+     */
+    public void reset() {
+        fetches.reset();
     }
 
     public void refresh(boolean force) {
-        if (!force && loadedOnce) return;
-        if (!fetchInFlight.compareAndSet(false, true)) return;
+        int fetch = fetches.start(force);
+        if (fetch == 0) return;
 
-        if (!loadedOnce) {
+        if (!fetches.isLoaded()) {
             SwingUtilities.invokeLater(() -> cardLayout.show(this, CARD_LOADING));
         }
 
@@ -97,35 +101,32 @@ public class ProfileTabPanel extends JPanel {
             if (accountId == null) {
                 // not logged in yet - stay on the current card,
                 // a refresh is triggered again when the login state is entered
-                fetchInFlight.set(false);
+                fetches.finish(fetch, false);
                 log.debug("Account id not available yet, skipping account info fetch");
                 return;
             }
 
             apiClient.getAccountAsync(accountId)
-                    .whenComplete((account, ex) -> {
-                        fetchInFlight.set(false);
+                    .whenComplete((account, ex) -> SwingUtilities.invokeLater(() -> {
+                        boolean notFound = ex != null && Utils.isAccountNotFound(ex);
+                        if (!fetches.finish(fetch, ex == null || notFound)) return;
 
-                        SwingUtilities.invokeLater(() -> {
-                            if (ex == null) {
-                                loadedOnce = true;
-                                populateInfo(account);
-                                cardLayout.show(this, CARD_INFO);
-                                return;
-                            }
+                        if (ex == null) {
+                            populateInfo(account);
+                            cardLayout.show(this, CARD_INFO);
+                            return;
+                        }
 
-                            if (Utils.isAccountNotFound(ex)) {
-                                loadedOnce = true;
-                                createProfileButton.setEnabled(true);
-                                cardLayout.show(this, CARD_NO_PROFILE);
-                                return;
-                            }
+                        if (notFound) {
+                            createProfileButton.setEnabled(true);
+                            cardLayout.show(this, CARD_NO_PROFILE);
+                            return;
+                        }
 
-                            log.warn("Failed to load account info", ex);
-                            Utils.setParagraphText(errorText, Utils.getApiErrorMessage(ex, "Failed to load your account info."));
-                            cardLayout.show(this, CARD_ERROR);
-                        });
-                    });
+                        log.warn("Failed to load account info", ex);
+                        Utils.setParagraphText(errorText, Utils.getApiErrorMessage(ex, "Failed to load your account info."));
+                        cardLayout.show(this, CARD_ERROR);
+                    }));
         });
     }
 
@@ -135,36 +136,45 @@ public class ProfileTabPanel extends JPanel {
 
         boolean hasClan = account.getClanName() != null && !account.getClanName().isEmpty();
         clanValue.setText(hasClan ? account.getClanName() : "");
-        clanRow.setVisible(hasClan);
+        // Added and removed, because the grid keeps a gap for hidden rows
+        infoContainer.remove(clanRow);
+        if (hasClan) {
+            infoContainer.add(clanRow, 2);
+        }
+        infoContainer.revalidate();
+        infoContainer.repaint();
+        mainButtonsPanel.setCanCustomizeClan(account.isCanCustomizeClan());
 
         createdValue.setText(Utils.formatTimestamp(account.getCreatedAt()));
         updatedValue.setText(Utils.formatTimestamp(account.getUpdatedAt()));
     }
 
-    private JPanel buildInfoCard(MainButtonsPanel mainButtonsPanel) {
+    private JPanel buildInfoCard() {
         JPanel card = new JPanel();
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
         card.setBorder(new EmptyBorder(10, 10, 10, 10));
 
-        JPanel infoContainer = new JPanel(new GridLayout(0, 1, 0, 6));
+        infoContainer = new JPanel(new GridLayout(0, 1, 0, 6)) {
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Short.MAX_VALUE, getPreferredSize().height);
+            }
+        };
         infoContainer.setBackground(ColorScheme.DARKER_GRAY_COLOR);
         infoContainer.setBorder(new EmptyBorder(8, 8, 8, 8));
 
         infoContainer.add(buildInfoRow("Username", usernameValue));
         infoContainer.add(buildInfoRow("Account Type", accountTypeValue));
         clanRow = buildInfoRow("Clan", clanValue);
-        infoContainer.add(clanRow);
         infoContainer.add(buildInfoRow("Created", createdValue));
         infoContainer.add(buildInfoRow("Last Updated", updatedValue));
 
         infoContainer.setAlignmentX(Component.LEFT_ALIGNMENT);
-        infoContainer.setMaximumSize(new Dimension(Short.MAX_VALUE, infoContainer.getPreferredSize().height));
         card.add(infoContainer);
 
         card.add(Box.createVerticalStrut(10));
 
         mainButtonsPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        mainButtonsPanel.setMaximumSize(new Dimension(Short.MAX_VALUE, mainButtonsPanel.getPreferredSize().height));
         card.add(mainButtonsPanel);
 
         card.add(Box.createVerticalGlue());

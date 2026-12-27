@@ -4,6 +4,7 @@ import com.google.inject.Provides;
 
 import com.runeprofile.autosync.*;
 import com.runeprofile.data.AddActivities;
+import com.runeprofile.data.CustomizePage;
 import com.runeprofile.data.PlayerData;
 import com.runeprofile.data.UpdateProfileResult;
 import com.runeprofile.data.activities.Activity;
@@ -24,6 +25,7 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.util.LinkBrowser;
 
 import javax.inject.Inject;
 import java.util.List;
@@ -375,6 +377,20 @@ public class RuneProfilePlugin extends Plugin {
                         client.addChatMessage(ChatMessageType.CONSOLE, "RuneProfile", "Your profile has been deleted!", "RuneProfile");
                     });
                 });
+    }
+
+    /**
+     * Opens the website, logged in to this profile, to change how it looks.
+     */
+    public CompletableFuture<Void> openCustomizePageAsync(CustomizePage page) {
+        return playerDataService.getAccountIdAsync()
+                .thenCompose((accountId) -> {
+                    if (accountId == null) {
+                        throw new RuneProfileApiException("Log in to the game first.");
+                    }
+                    return runeProfileApiClient.getCustomizeLinkAsync(accountId, page);
+                })
+                .thenAccept((link) -> LinkBrowser.browse(link.getUrl()));
     }
 
     public void updateModelAsync() {

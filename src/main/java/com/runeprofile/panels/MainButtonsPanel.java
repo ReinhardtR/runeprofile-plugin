@@ -1,9 +1,11 @@
 package com.runeprofile.panels;
 
 import com.runeprofile.RuneProfilePlugin;
+import com.runeprofile.data.CustomizePage;
 import com.runeprofile.utils.Utils;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
+import net.runelite.api.Player;
 
 import javax.inject.Inject;
 import javax.swing.*;
@@ -11,10 +13,13 @@ import java.awt.*;
 
 @Slf4j
 public class MainButtonsPanel extends JPanel {
+    private final JPanel wrapper = new JPanel(new GridLayout(0, 1, 0, 6));
+    private final JButton customizeProfileButton;
+    private final JButton customizeClanButton;
+
     @Inject
     public MainButtonsPanel(RuneProfilePlugin plugin, Client client) {
         setLayout(new BorderLayout());
-        JPanel wrapper = new JPanel(new GridLayout(0, 1, 0, 6));
 
         // Update Model
         JButton updateModelButton = createButton("Update Player Model");
@@ -24,11 +29,21 @@ public class MainButtonsPanel extends JPanel {
         // Open Profile
         JButton openProfileButton = createButton("Open Profile");
         openProfileButton.addActionListener(e -> {
-            String username = client.getLocalPlayer().getName();
+            // Null while hopping worlds
+            Player player = client.getLocalPlayer();
+            if (player == null) return;
+            String username = player.getName();
             if (username == null) return;
             Utils.openProfileInBrowser(username);
         });
         wrapper.add(openProfileButton);
+
+        // Customize Profile
+        customizeProfileButton = createCustomizeButton(plugin, CustomizePage.PROFILE);
+        wrapper.add(customizeProfileButton);
+
+        // Customize Clan, added once we know the player may do that
+        customizeClanButton = createCustomizeButton(plugin, CustomizePage.CLAN);
 
         // Delete Profile
         JButton deleteProfileButton = createButton("Delete Profile");
@@ -46,6 +61,46 @@ public class MainButtonsPanel extends JPanel {
         wrapper.add(deleteProfileButton);
 
         add(wrapper, BorderLayout.NORTH);
+    }
+
+    public void setCanCustomizeClan(boolean canCustomizeClan) {
+        // Added and removed, because the grid keeps a gap for hidden buttons
+        wrapper.remove(customizeClanButton);
+        if (canCustomizeClan) {
+            wrapper.add(customizeClanButton, wrapper.getComponentZOrder(customizeProfileButton) + 1);
+        }
+        revalidate();
+        repaint();
+    }
+
+    @Override
+    public Dimension getMaximumSize() {
+        return new Dimension(Short.MAX_VALUE, getPreferredSize().height);
+    }
+
+    private JButton createCustomizeButton(RuneProfilePlugin plugin, CustomizePage page) {
+        JButton button = createButton(page.getTitle());
+        button.addActionListener(e -> {
+            // Every click makes a new link, and only the last one works
+            setCustomizeButtonsEnabled(false);
+            plugin.openCustomizePageAsync(page).whenComplete((v, ex) -> SwingUtilities.invokeLater(() -> {
+                setCustomizeButtonsEnabled(true);
+                if (ex == null) return;
+                log.warn("Could not open the customize page", ex);
+                JOptionPane.showMessageDialog(
+                        this,
+                        Utils.getApiErrorMessage(ex, "Could not open the page. Please try again."),
+                        page.getTitle(),
+                        JOptionPane.ERROR_MESSAGE
+                );
+            }));
+        });
+        return button;
+    }
+
+    private void setCustomizeButtonsEnabled(boolean enabled) {
+        customizeProfileButton.setEnabled(enabled);
+        customizeClanButton.setEnabled(enabled);
     }
 
     private JButton createButton(String text) {
