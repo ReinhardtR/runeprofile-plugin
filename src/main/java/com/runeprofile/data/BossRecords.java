@@ -7,7 +7,7 @@ import java.util.Map;
 
 @Data
 public class BossRecords {
-    // Chat Commands boss key -> kill count
+    // Chat Commands boss key, or one from the manifest -> kill count
     private Map<String, Integer> killCounts = new HashMap<>();
 
     // Chat Commands boss key -> personal best in seconds

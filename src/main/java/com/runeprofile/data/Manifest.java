@@ -60,6 +60,20 @@ public class Manifest {
         List<String> npcs = new ArrayList<>();
     }
 
+    /**
+     * Kill counts to read from the client instead of from Chat Commands. Empty
+     * in an older manifest, which reads none.
+     */
+    List<KillCountSource> killCountSources = new ArrayList<>();
+
+    /** A varp or a varbit, and the key to report its value as. The unused id is -1. */
+    @Data
+    public static class KillCountSource {
+        String key = "";
+        int varp = -1;
+        int varbit = -1;
+    }
+
     @Data
     public static class SpecialValuableDrop {
         int itemId = 0;
