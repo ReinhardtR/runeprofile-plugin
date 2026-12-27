@@ -9,6 +9,7 @@ import net.runelite.api.Player;
 
 import javax.inject.Inject;
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
 @Slf4j
@@ -45,7 +46,7 @@ public class MainButtonsPanel extends JPanel {
         // Customize Clan, added once we know the player may do that
         customizeClanButton = createCustomizeButton(plugin, CustomizePage.CLAN);
 
-        // Delete Profile
+        // Delete Profile, at the bottom of the side panel, away from the rest
         JButton deleteProfileButton = createButton("Delete Profile");
         deleteProfileButton.addActionListener(e -> {
             final int confirmed = JOptionPane.showConfirmDialog(
@@ -58,9 +59,9 @@ public class MainButtonsPanel extends JPanel {
                 plugin.deleteProfileAsync();
             }
         });
-        wrapper.add(deleteProfileButton);
-
+        wrapper.setBorder(new EmptyBorder(0, 0, 6, 0));
         add(wrapper, BorderLayout.NORTH);
+        add(deleteProfileButton, BorderLayout.SOUTH);
     }
 
     public void setCanCustomizeClan(boolean canCustomizeClan) {
@@ -71,11 +72,6 @@ public class MainButtonsPanel extends JPanel {
         }
         revalidate();
         repaint();
-    }
-
-    @Override
-    public Dimension getMaximumSize() {
-        return new Dimension(Short.MAX_VALUE, getPreferredSize().height);
     }
 
     private JButton createCustomizeButton(RuneProfilePlugin plugin, CustomizePage page) {

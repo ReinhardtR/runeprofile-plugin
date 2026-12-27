@@ -115,4 +115,32 @@ public class ProfileTabPanelTest {
             if (((JButton) button).getText().equals("Open Profile")) ((JButton) button).doClick();
         }
     }
+
+    private static void layOut(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container) layOut((Container) child);
+        }
+    }
+
+    @Test
+    public void keepsDeleteAtTheBottom() throws Exception {
+        panel.refresh(true);
+        answer(0, "Player", "Clan", true);
+        MainButtonsPanel buttons = (MainButtonsPanel) ((Container) panel.getComponent(1)).getComponent(2);
+        Component others = buttons.getComponent(0);
+        Component delete = buttons.getComponent(1);
+        assertEquals("Delete Profile", ((JButton) delete).getText());
+
+        // Taller than the content: at the bottom, inside the border
+        panel.setSize(225, 700);
+        layOut(panel);
+        assertEquals(690, SwingUtilities.convertPoint(delete, 0, delete.getHeight(), panel).y);
+        assertEquals(30, delete.getHeight());
+
+        // No room to spare: right under the other buttons
+        panel.setSize(225, panel.getComponent(1).getPreferredSize().height);
+        layOut(panel);
+        assertEquals(others.getY() + others.getHeight(), delete.getY());
+    }
 }

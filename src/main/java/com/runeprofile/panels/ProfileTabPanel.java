@@ -176,8 +176,6 @@ public class ProfileTabPanel extends JPanel {
 
         mainButtonsPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         card.add(mainButtonsPanel);
-
-        card.add(Box.createVerticalGlue());
         return card;
     }
 
