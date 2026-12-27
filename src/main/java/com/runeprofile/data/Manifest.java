@@ -16,7 +16,6 @@ public class Manifest {
     // ignores the values Gson writes into the field.
     int version = -1;
     Map<String, List<String>> pages = new HashMap<>();
-    int[] combatAchievementVarps = new int[0];
 
     /**
      * Quest ids to poll for state, regenerated from the game cache by the backend.
@@ -61,18 +60,12 @@ public class Manifest {
     }
 
     /**
-     * Kill counts to read from the client instead of from Chat Commands. Empty
-     * in an older manifest, which reads none.
+     * Client varps and varbits whose raw values go along with every sync. What
+     * they mean is up to the server, so it can track more without a plugin
+     * update. Empty means nothing is read.
      */
-    List<KillCountSource> killCountSources = new ArrayList<>();
-
-    /** A varp or a varbit, and the key to report its value as. The unused id is -1. */
-    @Data
-    public static class KillCountSource {
-        String key = "";
-        int varp = -1;
-        int varbit = -1;
-    }
+    int[] trackedVarps = new int[0];
+    int[] trackedVarbits = new int[0];
 
     @Data
     public static class SpecialValuableDrop {

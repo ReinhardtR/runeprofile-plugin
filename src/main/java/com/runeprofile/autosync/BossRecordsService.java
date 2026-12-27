@@ -1,21 +1,13 @@
 package com.runeprofile.autosync;
 
 import com.runeprofile.data.BossRecords;
-import com.runeprofile.data.Manifest;
 import lombok.extern.slf4j.Slf4j;
-import net.runelite.api.Client;
 import net.runelite.client.config.ConfigManager;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 
-/**
- * Reads the kill counts and personal bests RuneLite's Chat Commands plugin
- * stores per profile, and the kill counts the manifest says the client holds.
- */
+/** Reads the kill counts and personal bests RuneLite's Chat Commands plugin stores per profile. */
 @Slf4j
 @Singleton
 public class BossRecordsService {
@@ -25,13 +17,6 @@ public class BossRecordsService {
     @Inject
     private ConfigManager configManager;
 
-    @Inject
-    private Client client;
-
-    @Inject
-    private ManifestService manifestService;
-
-    /** Client thread only. */
     public BossRecords collect() {
         BossRecords records = new BossRecords();
 
@@ -54,30 +39,7 @@ public class BossRecordsService {
             }
         }
 
-        // Last, as the client's own count is never behind
-        Manifest manifest = manifestService.getManifest();
-        if (manifest != null) {
-            records.getKillCounts().putAll(readFromClient(manifest.getKillCountSources(), client));
-        }
-
         return records;
-    }
-
-    static Map<String, Integer> readFromClient(List<Manifest.KillCountSource> sources, Client client) {
-        Map<String, Integer> killCounts = new HashMap<>();
-        for (Manifest.KillCountSource source : sources) {
-            int killCount = 0;
-            if (source.getVarp() >= 0) {
-                killCount = client.getVarpValue(source.getVarp());
-            } else if (source.getVarbit() >= 0) {
-                killCount = client.getVarbitValue(source.getVarbit());
-            }
-            // 0 can also mean the client has not received it yet
-            if (killCount > 0) {
-                killCounts.put(source.getKey(), killCount);
-            }
-        }
-        return killCounts;
     }
 
     private <T> T read(String group, String profile, String key, Class<T> type) {

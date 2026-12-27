@@ -166,8 +166,10 @@ public class PlayerDataService {
 
         collectSkills(playerData);
         collectQuests(playerData, manifest);
-        collectCombatAchievementVarps(playerData, manifest);
-        collectAchievementDiaryTiers(playerData);
+
+        ClientVariables variables = ClientVariables.read(client, manifest);
+        playerData.setVarps(variables.getVarps());
+        playerData.setVarbits(variables.getVarbits());
 
         BossRecords bossRecords = bossRecordsService.collect();
         playerData.setKillCounts(bossRecords.getKillCounts());
@@ -225,26 +227,6 @@ public class PlayerDataService {
         if (status == 1) return 0;
         if (status == 2) return 2;
         return 1;
-    }
-
-    /** No-op without a manifest: the varps to read are only known from it. */
-    private void collectCombatAchievementVarps(PlayerData playerData, @Nullable Manifest manifest) {
-        if (manifest == null) return;
-
-        for (int varpId : manifest.getCombatAchievementVarps()) {
-            playerData.getCombatAchievementVarps().put(varpId, client.getVarpValue(varpId));
-        }
-    }
-
-    private void collectAchievementDiaryTiers(PlayerData playerData) {
-        for (AchievementDiary diary : AchievementDiary.values()) {
-            int areaId = diary.getId();
-            int[] completedCounts = diary.getTiersCompletedCount(client);
-            for (int tierIndex = 0; tierIndex < completedCounts.length; tierIndex++) {
-                playerData.getAchievementDiaryTiers()
-                        .add(new AchievementDiaryTierData(areaId, tierIndex, completedCounts[tierIndex]));
-            }
-        }
     }
 
     public @Nullable PlayerClanData getPlayerClanData(Player player) {
