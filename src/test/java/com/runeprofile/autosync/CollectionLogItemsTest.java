@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class CollectionLogItemsTest {
@@ -38,6 +39,15 @@ public class CollectionLogItemsTest {
         assertEquals(map(), payload.items);
         assertEquals(map(WHIP, 1), payload.deltas);
         assertEquals(0, items.pendingDeltaCount());
+    }
+
+    @Test
+    public void aNewItemIsJustListedForAMoment() {
+        assertFalse(items.isJustListedAsNew(WHIP, NOW));
+        items.creditNewItem(WHIP, true, NOW);
+        sync();
+        assertTrue(items.isJustListedAsNew(WHIP, NOW + 60_000));
+        assertFalse(items.isJustListedAsNew(WHIP, NOW + CollectionLogItems.NEW_ITEM_CHEST_WINDOW_MILLIS + 1));
     }
 
     @Test

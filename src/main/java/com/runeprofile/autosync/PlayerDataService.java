@@ -89,6 +89,11 @@ public class PlayerDataService {
         return items.addLoot(itemId, quantity, fromChest, System.currentTimeMillis());
     }
 
+    /** See {@link CollectionLogItems#isJustListedAsNew}. */
+    public boolean isJustListedAsNew(int itemId) {
+        return items.isJustListedAsNew(itemId, System.currentTimeMillis());
+    }
+
     public boolean hasUnsyncedItems() {
         return items.hasUnsyncedItems();
     }

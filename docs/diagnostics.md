@@ -18,6 +18,7 @@ Every line is `wall-clock  t=<game tick>  CATEGORY  message`.
 | `LOOT` | `ServerLootSubscriber`, `RewardContainerSubscriber`, `LootTrackerFallbackSubscriber` | Each loot event: the feed's, a reward chest's (or why a reopened chest was skipped), and each Loot Tracker event with whether it was passed on |
 | `CLOGDELTA` | `ClogQuantitySubscriber` | A looted log item, the increase recorded, and what is pending |
 | `LASTITEM` | `CollectionLastItemSubscriber` | The last-obtained list at login, each change, and each item credited as new |
+| `PET` | `PetDropSubscriber` | Pet messages as the game printed them, and which pet was counted or why not |
 | `DROP` | `ValuableDropSubscriber` | A valuable drop sent, with value and threshold |
 | `PAYLOAD`, `SYNC` | `PlayerDataService`, plugin | What a sync sent (items, increases), its result and duration |
 | `CLOGTX` | `CollectionLogWidgetSubscriber` | A full log read: requested, then its obtained count against the count varp, pending increases, and items the manifest does not list |

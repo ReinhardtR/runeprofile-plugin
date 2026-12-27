@@ -91,6 +91,9 @@ public class RuneProfilePlugin extends Plugin {
     private ClogQuantitySubscriber clogQuantitySubscriber;
 
     @Inject
+    private PetDropSubscriber petDropSubscriber;
+
+    @Inject
     private SkillSubscriber skillSubscriber;
 
     @Inject
@@ -170,6 +173,7 @@ public class RuneProfilePlugin extends Plugin {
         rewardContainerSubscriber.startUp();
         valuableDropSubscriber.startUp();
         clogQuantitySubscriber.startUp();
+        petDropSubscriber.startUp();
         collectionLogWidgetSubscriber.startUp();
         lootTrackerFallbackSubscriber.startUp();
         collectionLastItemSubscriber.startUp();
@@ -202,6 +206,7 @@ public class RuneProfilePlugin extends Plugin {
         rewardContainerSubscriber.shutDown();
         valuableDropSubscriber.shutDown();
         clogQuantitySubscriber.shutDown();
+        petDropSubscriber.shutDown();
         collectionLogWidgetSubscriber.shutDown();
         lootTrackerFallbackSubscriber.shutDown();
         collectionLastItemSubscriber.shutDown();

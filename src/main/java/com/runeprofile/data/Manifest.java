@@ -46,6 +46,20 @@ public class Manifest {
      */
     Set<Integer> collectionLogItemIds = Collections.emptySet();
 
+    /**
+     * Pets, to name the ones the game does not. Empty in an older manifest,
+     * which turns duplicate pets off.
+     */
+    List<Pet> pets = new ArrayList<>();
+
+    @Data
+    public static class Pet {
+        int itemId = 0;
+        String name = "";
+        /** Npcs whose kill can only have given this pet. */
+        List<String> npcs = new ArrayList<>();
+    }
+
     @Data
     public static class SpecialValuableDrop {
         int itemId = 0;
