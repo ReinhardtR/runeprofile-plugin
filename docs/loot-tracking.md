@@ -74,9 +74,11 @@ enabled. Skipped, because another producer has them: npc kills and pickpockets
 their Loot Tracker event names, and wilderness loot keys.
 
 Inventory diffing can misattribute: anything that lands in the inventory in the
-same window counts as loot, such as a weapon returned by a gear swap. For
-valuable drops that is the released behaviour. For quantities the server cap and
-the next full log read bound the error.
+same tick counts as loot. A gear swap was seen doing this while searching bird
+nests, so this loot is held until the end of the tick, when the worn items have
+updated too, and what left the equipment is taken out. Other items, such as one
+picked up from the ground in that tick, can still slip through; the server cap
+and the next full log read bound that for quantities.
 
 ### Deliberately excluded: wilderness loot keys
 
