@@ -41,8 +41,8 @@ public class AutoSyncScheduler {
     // the hourly sync, and the hourly sync cannot hold back increases.
     private ScheduledFuture<?> deltaSyncFuture;
     private long deltaBatchStartedAt = -1;
-    // Failed syncs since the last success; increases handed back are retried
-    // a couple of times, then wait for the next sync of any kind
+    // Failed syncs since the last success; what they carried is retried a
+    // couple of times, then waits for the next sync of any kind
     private int failedSyncsInARow;
     private static final int MAX_DELTA_RETRIES = 2;
 
@@ -103,8 +103,8 @@ public class AutoSyncScheduler {
                 resetAutoSyncTimer();
             }
 
-            // Increases kept from before a logout or a failed sync
-            if (playerDataService.getPendingItemDeltaCount() > 0) {
+            // Items and increases kept from before a logout or a failed sync
+            if (playerDataService.hasUnsentChanges()) {
                 scheduleDeltaSyncIfIdle();
             }
         }
@@ -135,7 +135,7 @@ public class AutoSyncScheduler {
             failedSyncsInARow = 0;
             return;
         }
-        if (++failedSyncsInARow <= MAX_DELTA_RETRIES && playerDataService.getPendingItemDeltaCount() > 0) {
+        if (++failedSyncsInARow <= MAX_DELTA_RETRIES && playerDataService.hasUnsentChanges()) {
             scheduleDeltaSyncIfIdle();
         }
     }
@@ -152,7 +152,7 @@ public class AutoSyncScheduler {
         }
 
         // Another sync may have carried them already
-        if (playerDataService.getPendingItemDeltaCount() > 0) {
+        if (playerDataService.hasUnsentChanges()) {
             performSync("loot-deltas");
         }
     }

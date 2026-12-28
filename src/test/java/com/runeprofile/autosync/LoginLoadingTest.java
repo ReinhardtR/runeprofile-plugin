@@ -11,7 +11,7 @@ public class LoginLoadingTest {
     @Test
     public void isDoneAFewTicksAfterLogin() {
         loading.onGameState(GameState.LOGGED_IN);
-        tick(4);
+        tick(7);
         assertFalse(loading.isDone());
         tick(1);
         assertTrue(loading.isDone());
@@ -19,18 +19,18 @@ public class LoginLoadingTest {
 
     @Test
     public void startsOverAfterAWorldHop() {
-        tick(5);
+        tick(8);
         loading.onGameState(GameState.HOPPING);
         loading.onGameState(GameState.LOADING);
         loading.onGameState(GameState.LOGGED_IN);
         assertFalse(loading.isDone());
-        tick(5);
+        tick(8);
         assertTrue(loading.isDone());
     }
 
     @Test
     public void staysDoneWhenWalkingIntoANewArea() {
-        tick(5);
+        tick(8);
         loading.onGameState(GameState.LOADING);
         loading.onGameState(GameState.LOGGED_IN);
         assertTrue(loading.isDone());

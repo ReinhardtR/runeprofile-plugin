@@ -34,7 +34,7 @@ class CollectionLogItems {
 
     private static final class AwaitingLoot {
         final long creditedAt;
-        // What the new item was synced with; 0 until then
+        // What the new item was put in a payload with; 0 until then
         int sentQuantity;
 
         AwaitingLoot(long creditedAt) {
@@ -95,6 +95,10 @@ class CollectionLogItems {
      *                      not running, so no loot for it is coming
      */
     synchronized void creditNewItem(int itemId, boolean lootMayFollow, long now) {
+        if (!lootMayFollow && synced.containsKey(itemId)) {
+            // Synced just before a logout, too late to be remembered as such
+            return;
+        }
         newItemIds.add(itemId);
         // Loot seen first is this drop already
         if (lootMayFollow && !deltas.containsKey(itemId)) {
@@ -165,6 +169,11 @@ class CollectionLogItems {
             int quantity = looted != null ? looted : 1;
             items.put(itemId, quantity);
             stored.put(itemId, quantity);
+            // Set before the sync succeeds: its chest can be opened meanwhile
+            AwaitingLoot awaiting = awaitingLoot.get(itemId);
+            if (awaiting != null) {
+                awaiting.sentQuantity = quantity;
+            }
         }
 
         // An item with a count in the payload gets the increase folded in, as
@@ -195,12 +204,7 @@ class CollectionLogItems {
             int itemId = item.getKey();
             // Left alone if a newer quantity arrived while the request was out
             stored.remove(itemId, item.getValue());
-            if (newItemIds.remove(itemId)) {
-                AwaitingLoot awaiting = awaitingLoot.get(itemId);
-                if (awaiting != null) {
-                    awaiting.sentQuantity = item.getValue();
-                }
-            }
+            newItemIds.remove(itemId);
         }
     }
 
@@ -245,6 +249,15 @@ class CollectionLogItems {
             }
         }
         return false;
+    }
+
+    /** Whether a sync would tell the server anything new about the log. */
+    synchronized boolean hasUnsentChanges() {
+        return !deltas.isEmpty() || hasUnsentNewItems() || hasUnsyncedItems();
+    }
+
+    synchronized boolean hasUnsentNewItems() {
+        return !newItemIds.isEmpty();
     }
 
     synchronized int pendingDeltaCount() {

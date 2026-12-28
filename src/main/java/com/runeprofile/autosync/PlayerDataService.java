@@ -71,6 +71,9 @@ public class PlayerDataService {
 
     public void shutDown() {
         eventBus.unregister(this);
+        // Another account may be playing by the time the plugin is turned on again
+        items.clear();
+        loginLoading.reset();
     }
 
     @Subscribe
@@ -114,16 +117,21 @@ public class PlayerDataService {
         return items.isJustListedAsNew(itemId, System.currentTimeMillis());
     }
 
+    /** See {@link CollectionLogItems#hasUnsentChanges}. */
+    public boolean hasUnsentChanges() {
+        return items.hasUnsentChanges();
+    }
+
+    public boolean hasUnsentNewItems() {
+        return items.hasUnsentNewItems();
+    }
+
     public boolean hasUnsyncedItems() {
         return items.hasUnsyncedItems();
     }
 
     public void clearItems() {
         items.clearTransmitted();
-    }
-
-    public int getPendingItemDeltaCount() {
-        return items.pendingDeltaCount();
     }
 
     public Map<Integer, Integer> getPendingItemDeltas() {

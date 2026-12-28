@@ -9,14 +9,18 @@ import net.runelite.api.GameState;
  */
 class LoginLoading {
     // Variables arrive before the first tick, the clan was seen to take about four
-    private static final int TICKS = 5;
+    private static final int TICKS = 8;
 
     private int ticks;
 
     void onGameState(GameState state) {
         if (!isInGame(state)) {
-            ticks = 0;
+            reset();
         }
+    }
+
+    void reset() {
+        ticks = 0;
     }
 
     void onGameTick() {

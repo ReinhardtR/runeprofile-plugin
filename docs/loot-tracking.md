@@ -133,10 +133,13 @@ replaced meanwhile, and none after an account switch, so none is sent twice.
 - A new item syncs about 3 seconds later.
 - Increases wait for 3 minutes without new ones, at most 10 minutes from the
   first, so a kill streak is one request. Any earlier sync carries them. After a
-  failed sync, increases handed back are retried on the same timer, at most
+  failed sync, new items and increases are retried on the same timer, at most
   twice in a row; after that they wait for the next sync of any kind.
 - Increases survive a logout and are sent after the next login. They are dropped
-  when the client switches to another account.
+  when the client switches to another account, and lost when the client or plugin
+  is closed before they were sent. The next full log read corrects those counts.
+- After a login or world hop, a sync waits about 8 ticks for the game to send the
+  player's data (`LoginLoading`).
 
 ## New items from the last-obtained varps
 
@@ -146,7 +149,8 @@ game keeps for the collection log overview. They carry the item id, change in
 the same tick the item is credited, and caught every new item in four test
 sessions, including ones with no loot event (Rummage Skeleton, barbarian
 spirits). Items obtained while the plugin was not running are found at the next
-login against a per-profile baseline.
+login against a per-profile baseline, which is only saved once the new items in
+it were synced.
 
 The chat message and popup are no longer read: they carry a name, and names are
 ambiguous (Ancient page, Graceful pieces, Medallion fragment) or arrive with

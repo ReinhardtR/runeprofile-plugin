@@ -327,7 +327,7 @@ public class RuneProfilePlugin extends Plugin {
                     autoSyncScheduler.onSyncFinished(true);
                     eventBus.post(new ProfileUpdated());
 
-                    if (followUpRequested) {
+                    if (followUpRequested && autoSyncScheduler.isEnabled()) {
                         log.debug("Running the sync that was skipped while this one was in progress");
                         autoSyncScheduler.startRapidSync("skipped-sync-follow-up");
                     }

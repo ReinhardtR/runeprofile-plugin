@@ -99,7 +99,7 @@ public class ServerLootSubscriber {
             loggedInTick = client.getTickCount();
             return;
         }
-        if (gameState != GameState.HOPPING) {
+        if (gameState != GameState.HOPPING && gameState != GameState.LOADING) {
             reset();
         }
     }

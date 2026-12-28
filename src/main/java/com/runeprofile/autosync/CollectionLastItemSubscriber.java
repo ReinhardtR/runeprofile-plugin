@@ -78,6 +78,9 @@ public class CollectionLastItemSubscriber {
     private int loggedInTick = -1;
     private boolean settled;
     private boolean dirty;
+    // Only remembered once the new items in it reached the server, so they are
+    // found again at the next login if they never do
+    private boolean baselineDue;
 
     public void startUp() {
         eventBus.register(this);
@@ -85,6 +88,7 @@ public class CollectionLastItemSubscriber {
 
     public void shutDown() {
         eventBus.unregister(this);
+        reset();
     }
 
     public void reset() {
@@ -92,6 +96,7 @@ public class CollectionLastItemSubscriber {
         loggedInTick = -1;
         settled = false;
         dirty = false;
+        baselineDue = false;
     }
 
     @Subscribe
@@ -137,6 +142,11 @@ public class CollectionLastItemSubscriber {
             dirty = false;
             handleChange();
         }
+
+        if (baselineDue && !playerDataService.hasUnsentNewItems()) {
+            baselineDue = false;
+            storeBaseline(known);
+        }
     }
 
     /** First read after login: compares with what the list held last session. */
@@ -174,7 +184,7 @@ public class CollectionLastItemSubscriber {
         }
 
         known = current;
-        storeBaseline(current);
+        baselineDue = true;
     }
 
     private void handleChange() {
@@ -202,14 +212,14 @@ public class CollectionLastItemSubscriber {
             }
             diagnosticsLog.write("LASTITEM", "not credited: list is not the last one with new items in front");
             known = current;
-            storeBaseline(current);
+            baselineDue = true;
             return;
         }
 
         if (added.size() > MAX_PLAUSIBLE_NEW_ITEMS) {
             diagnosticsLog.write("LASTITEM", "ignored: " + added.size() + " new items at once is not a drop");
             known = current;
-            storeBaseline(current);
+            baselineDue = true;
             return;
         }
 
@@ -218,7 +228,7 @@ public class CollectionLastItemSubscriber {
         }
 
         known = current;
-        storeBaseline(current);
+        baselineDue = true;
     }
 
     /**
