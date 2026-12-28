@@ -83,6 +83,7 @@ public class ServerLootSubscriber {
 
     public void shutDown() {
         eventBus.unregister(this);
+        reset();
     }
 
     public void reset() {

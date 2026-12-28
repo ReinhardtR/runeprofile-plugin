@@ -1,8 +1,8 @@
 package com.runeprofile.autosync;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 
@@ -51,20 +51,29 @@ class CollectionLogItems {
     // item id -> quantity this session's syncs left on the server
     private final Map<Integer, Integer> synced = new HashMap<>();
 
-    // Items the transmit in progress has sent: what was looted and listed as new
-    // after that is not in the quantity it reported
-    private final Map<Integer, Integer> lootedSinceRead = new HashMap<>();
-    private final Set<Integer> newSinceRead = new HashSet<>();
+    // Items the transmit in progress has sent, by id
+    private final Map<Integer, Reading> reading = new HashMap<>();
 
-    // What the last payload took: the increases by item, with a new item's
-    // quantity among them, and the counts it was built on
-    private final Map<Integer, Integer> drained = new HashMap<>();
-    private final Map<Integer, Integer> storedWhenDrained = new HashMap<>();
+    // The new items the last payload took, with their quantity
+    private final Map<Integer, Integer> newItemsSent = new HashMap<>();
 
     // What happened since the last payload was built, so a failed sync does
     // not hand back increases a transmit or an account switch replaced
     private final Set<Integer> transmittedSinceDrain = new HashSet<>();
     private boolean clearedSinceDrain;
+
+    /** An item in the transmit in progress, and what came after it was sent. */
+    private static final class Reading {
+        final int quantity;
+        final int tick;
+        int lootedSince;
+        boolean listedAsNewSince;
+
+        Reading(int quantity, int tick) {
+            this.quantity = quantity;
+            this.tick = tick;
+        }
+    }
 
     static final class Payload {
         final Map<Integer, Integer> items;
@@ -77,9 +86,13 @@ class CollectionLogItems {
     }
 
     /** The transmit in progress sent this item. */
-    synchronized void onItemRead(int itemId) {
-        lootedSinceRead.put(itemId, 0);
-        newSinceRead.remove(itemId);
+    synchronized void onItemRead(int itemId, int quantity, int tick) {
+        reading.put(itemId, new Reading(quantity, tick));
+    }
+
+    /** The transmit in progress will not finish. */
+    synchronized void onReadAborted() {
+        reading.clear();
     }
 
     /**
@@ -92,27 +105,27 @@ class CollectionLogItems {
     synchronized void onTransmitted(Map<Integer, Integer> transmitted) {
         for (Map.Entry<Integer, Integer> item : transmitted.entrySet()) {
             int itemId = item.getKey();
-            if (item.getValue() > 0) {
-                stored.put(itemId, item.getValue());
+            int quantity = item.getValue();
+            Reading read = reading.get(itemId);
+            if (quantity > 0) {
+                stored.put(itemId, quantity);
             }
             transmittedSinceDrain.add(itemId);
-            int lootedSince = lootedSinceRead.getOrDefault(itemId, 0);
-            if (lootedSince > 0) {
-                deltas.put(itemId, lootedSince);
+            if (read != null && read.lootedSince > 0) {
+                deltas.put(itemId, read.lootedSince);
             } else {
                 deltas.remove(itemId);
             }
-            if (newSinceRead.contains(itemId)) {
+            if (read != null && read.listedAsNewSince) {
                 continue;
             }
             newItemIds.remove(itemId);
             AwaitingLoot awaiting = awaitingLoot.get(itemId);
             if (awaiting != null) {
-                awaiting.sentQuantity = Math.max(awaiting.sentQuantity, item.getValue());
+                awaiting.sentQuantity = Math.max(awaiting.sentQuantity, quantity);
             }
         }
-        lootedSinceRead.clear();
-        newSinceRead.clear();
+        reading.clear();
     }
 
     /**
@@ -126,13 +139,21 @@ class CollectionLogItems {
             // Synced just before a logout, too late to be remembered as such
             return;
         }
-        newItemIds.add(itemId);
-        if (lootedSinceRead.containsKey(itemId)) {
-            newSinceRead.add(itemId);
+
+        Reading read = reading.get(itemId);
+        int alreadyRead = read != null ? read.quantity : stored.getOrDefault(itemId, 0);
+        if (alreadyRead == 0) {
+            newItemIds.add(itemId);
+            if (read != null) {
+                read.listedAsNewSince = true;
+            }
         }
+
         // Loot seen first is this drop already
         if (lootMayFollow && !deltas.containsKey(itemId)) {
-            awaitingLoot.put(itemId, new AwaitingLoot(now));
+            AwaitingLoot awaiting = new AwaitingLoot(now);
+            awaiting.sentQuantity = alreadyRead;
+            awaitingLoot.put(itemId, awaiting);
         }
     }
 
@@ -140,10 +161,10 @@ class CollectionLogItems {
      * Records looted log items.
      *
      * @param fromChest loot read from a reward chest
-     * @return the increase recorded, 0 when the loot was the drop that made the
-     * item new and the server already has it
+     * @return the increase recorded, 0 when the loot is already counted: it was
+     * the drop that made the item new, or a log read includes it
      */
-    synchronized int addLoot(int itemId, int quantity, boolean fromChest, long now) {
+    synchronized int addLoot(int itemId, int quantity, boolean fromChest, long now, int tick) {
         if (quantity <= 0) {
             return 0;
         }
@@ -162,12 +183,21 @@ class CollectionLogItems {
             }
         }
 
-        if (increase > 0) {
-            deltas.merge(itemId, increase, Integer::sum);
-            int added = increase;
-            lootedSinceRead.computeIfPresent(itemId, (id, looted) -> looted + added);
+        Reading read = reading.get(itemId);
+        if (read != null && read.quantity > 0 && read.tick == tick) {
+            // Loot is reported at the end of its tick, so which came first is
+            // unknown. Missing one until the next read beats counting it twice
+            return 0;
         }
-        return Math.max(0, increase);
+        if (increase <= 0) {
+            return 0;
+        }
+
+        deltas.merge(itemId, increase, Integer::sum);
+        if (read != null) {
+            read.lootedSince += increase;
+        }
+        return increase;
     }
 
     /**
@@ -183,47 +213,44 @@ class CollectionLogItems {
      * Builds the items and increases to send. Pending increases leave right
      * away, so a sync starting while this one is in flight cannot send them
      * again; {@link #onSyncFailed} hands them back.
+     * <p>
+     * An increase on an item whose count is in the payload stays pending for
+     * the sync after it. Adding it to the count here would hide it from the
+     * server, which stops increases at the item's cap and posts duplicate pets.
      */
     synchronized Payload buildPayload() {
-        Map<Integer, Integer> items = new HashMap<>(stored);
         Map<Integer, Integer> increases = new HashMap<>(deltas);
-        deltas.clear();
-        drained.clear();
-        drained.putAll(increases);
-        storedWhenDrained.clear();
-        storedWhenDrained.putAll(stored);
-        transmittedSinceDrain.clear();
-        clearedSinceDrain = false;
+        // Known in a moment, when the read finishes
+        increases.keySet().removeAll(reading.keySet());
 
+        if (!hasUnsyncedItems() && !Collections.disjoint(stored.keySet(), increases.keySet())) {
+            // The server has these counts, so they need not hold anything up
+            stored.clear();
+        }
+        Map<Integer, Integer> items = new HashMap<>(stored);
+        increases.keySet().removeAll(items.keySet());
+
+        newItemsSent.clear();
         for (Integer itemId : newItemIds) {
-            if (items.containsKey(itemId)) {
-                // A transmit reported a real count, which outranks this
+            if (items.containsKey(itemId) || reading.containsKey(itemId)) {
                 continue;
             }
             // Loot for a new item is how many were obtained, not an increase
             Integer looted = increases.remove(itemId);
             int quantity = looted != null ? looted : 1;
-            items.put(itemId, quantity);
-            drained.put(itemId, quantity);
+            newItemsSent.put(itemId, quantity);
             // Set before the sync succeeds: its chest can be opened meanwhile
             AwaitingLoot awaiting = awaitingLoot.get(itemId);
             if (awaiting != null) {
                 awaiting.sentQuantity = quantity;
             }
         }
+        items.putAll(newItemsSent);
 
-        // An item with a count in the payload gets the increase folded in, as
-        // the server would otherwise overwrite one with the other
-        for (Iterator<Map.Entry<Integer, Integer>> it = increases.entrySet().iterator(); it.hasNext(); ) {
-            Map.Entry<Integer, Integer> increase = it.next();
-            Integer known = items.get(increase.getKey());
-            if (known == null) {
-                continue;
-            }
-            items.put(increase.getKey(), known + increase.getValue());
-            it.remove();
-        }
-
+        deltas.keySet().removeAll(newItemsSent.keySet());
+        deltas.keySet().removeAll(increases.keySet());
+        transmittedSinceDrain.clear();
+        clearedSinceDrain = false;
         return new Payload(items, increases);
     }
 
@@ -238,12 +265,9 @@ class CollectionLogItems {
             synced.computeIfPresent(increase.getKey(), (id, quantity) -> quantity + increase.getValue());
         }
 
-        for (Map.Entry<Integer, Integer> item : sent.items.entrySet()) {
-            int itemId = item.getKey();
-            // Left alone if a newer quantity arrived while the request was out
-            stored.remove(itemId, storedWhenDrained.get(itemId));
-            newItemIds.remove(itemId);
-        }
+        // A newer quantity that arrived while the request was out stays
+        sent.items.forEach(stored::remove);
+        newItemIds.removeAll(sent.items.keySet());
     }
 
     /**
@@ -258,13 +282,12 @@ class CollectionLogItems {
         if (clearedSinceDrain) {
             return;
         }
-        for (Map.Entry<Integer, Integer> increase : drained.entrySet()) {
-            int itemId = increase.getKey();
-            if (transmittedSinceDrain.contains(itemId) || (mayHaveArrived && sent.deltas.containsKey(itemId))) {
-                continue;
-            }
-            deltas.merge(itemId, increase.getValue(), Integer::sum);
+        Map<Integer, Integer> unsent = new HashMap<>(newItemsSent);
+        if (!mayHaveArrived) {
+            unsent.putAll(sent.deltas);
         }
+        unsent.keySet().removeAll(transmittedSinceDrain);
+        unsent.forEach((itemId, quantity) -> deltas.merge(itemId, quantity, Integer::sum));
     }
 
     /** Transmitted quantities only: they may belong to another player's log. */
@@ -278,8 +301,7 @@ class CollectionLogItems {
         deltas.clear();
         awaitingLoot.clear();
         synced.clear();
-        lootedSinceRead.clear();
-        newSinceRead.clear();
+        reading.clear();
         transmittedSinceDrain.clear();
         clearedSinceDrain = true;
     }

@@ -67,6 +67,8 @@ public class RewardContainerSubscriber {
 
     public void shutDown() {
         eventBus.unregister(this);
+        reset();
+        unclaimedChestLoot.clear();
     }
 
     public void reset() {

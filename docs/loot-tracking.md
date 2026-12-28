@@ -110,13 +110,18 @@ read corrects.
 
 | Known about the item | Looted | Sent |
 | --- | --- | --- |
-| a full log read says 5 | 1 | `items: 6`, the drop came after the read |
+| a full log read says 5, not synced yet | 1 | `items: 5`, then `itemDeltas: 1` with the next sync |
+| a full log read says 5, as synced before | 1 | `itemDeltas: 1` |
 | the game listed it as new | 3 | `items: 3`, the looted amount is the amount obtained |
 | the game listed it as new | nothing | `items: 1` (shop, quest, an obtain with no loot event) |
 | listed as new and synced, then its chest opened | 1 | nothing: it is the same drop |
 | nothing | 1 | `itemDeltas: 1` |
 
-The fourth row covers a raid crediting its unique before the chest is opened.
+A drop after a log read is never added to the count that was read: the server
+only stops at the cap and posts duplicate pets for increases. It ignores an
+increase sent beside a count for the same item, hence the next sync.
+
+The fifth row covers a raid crediting its unique before the chest is opened.
 The first loot of a newly listed item is treated as that drop, and only what it
 holds beyond the synced quantity counts: within 30 minutes for a chest or a Loot
 Tracker event, within 10 seconds for anything else, so a kill shortly after a
@@ -124,11 +129,14 @@ shop or quest obtain still counts as a duplicate. Items listed while the plugin
 was not running expect no loot.
 
 A full log read's counts apply when the read finishes, together with dropping
-the increases that were pending for an item when the game sent it. Increases
+the increases that were pending for an item when the game sent it. Items that
+are still being read wait for the next sync, and loot in the same tick as an
+item's count was sent is taken to be in it. Increases
 leave the pending pile when a payload is built and go back on failure, except for
 items a log read replaced meanwhile, and none after an account switch.
 
-When a sync was sent but its answer never came, the server may have applied it.
+When a sync was sent but its answer never came, or an error came from something
+other than the API itself, the server may have applied it.
 Counts are sent again, which is harmless. Increases are not: a duplicate missing
 until the next full log read is better than one counted twice.
 
@@ -138,7 +146,8 @@ until the next full log read is better than one counted twice.
 - Increases wait for 3 minutes without new ones, at most 10 minutes from the
   first, so a kill streak is one request. Any earlier sync carries them. After a
   failed sync, new items and increases are retried on the same timer, at most
-  twice in a row; after that they wait for the next sync of any kind.
+  twice in a row; after that they wait for the next sync of any kind. What a
+  successful sync left behind goes on the same timer.
 - Increases survive a logout and are sent after the next login. They are dropped
   when the client switches to another account, and lost when the client or plugin
   is closed before they were sent. The next full log read corrects those counts.

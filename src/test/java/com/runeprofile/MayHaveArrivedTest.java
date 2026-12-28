@@ -20,11 +20,13 @@ public class MayHaveArrivedTest {
         check(true, new IOException("unexpected end of stream"));
         check(true, new RuneProfileApiException("Error reading response body"));
         check(true, new JsonSyntaxException("not json"));
+        check(true, new RuneProfileApiException("Request failed (524)", null, 524));
     }
 
     @Test
     public void refusedOrNeverSentDidNot() {
-        check(false, new RuneProfileApiException("Request failed (500)", null, 500));
+        check(false, new RuneProfileApiException("Something unexpected went wrong.", "UnexpectedError", 500));
+        check(false, new RuneProfileApiException("Request failed (403)", null, 403));
         check(false, new ConnectException("Failed to connect"));
         check(false, new SocketTimeoutException("failed to connect to host after 10000ms"));
         check(false, new SocketTimeoutException("connect timed out"));

@@ -77,6 +77,7 @@ public class CollectionLogWidgetSubscriber {
 
     public void shutDown() {
         eventBus.unregister(this);
+        reset();
     }
 
     public void reset() {
@@ -85,6 +86,7 @@ public class CollectionLogWidgetSubscriber {
         tickCollectionLogScriptFired = -1;
         readRequestedThisOpen = false;
         transmitted.clear();
+        playerDataService.onCollectionLogReadAborted();
     }
 
     @Subscribe
@@ -153,7 +155,7 @@ public class CollectionLogWidgetSubscriber {
 
         // Applied all at once when the transmit is over, see onGameTick
         transmitted.put(itemId, quantity);
-        playerDataService.onCollectionLogItemRead(itemId);
+        playerDataService.onCollectionLogItemRead(itemId, quantity);
     }
 
     // When the collection log is opened, automatically make the server transmit every clog

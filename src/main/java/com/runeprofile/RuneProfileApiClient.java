@@ -166,12 +166,14 @@ public class RuneProfileApiClient {
 
     /**
      * Whether a failed request may still have been carried out: it was sent, but
-     * the answer never came or could not be read.
+     * the answer never came or could not be read, or something between us and
+     * the API gave an error in its place. The API's own errors have a code.
      */
     public static boolean mayHaveArrived(@Nullable Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof RuneProfileApiException) {
-                return ((RuneProfileApiException) cause).getStatusCode() == -1;
+                RuneProfileApiException answer = (RuneProfileApiException) cause;
+                return answer.getStatusCode() == -1 || (answer.getStatusCode() >= 500 && answer.getCode() == null);
             }
             if (cause instanceof JsonParseException) {
                 return true;

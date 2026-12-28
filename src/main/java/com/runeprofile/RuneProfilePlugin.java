@@ -281,7 +281,21 @@ public class RuneProfilePlugin extends Plugin {
                             });
                 })
                 .whenComplete((result, ex) -> {
-                    syncInProgress.set(false);
+                    // Before the next sync may start: it would take new
+                    // increases while this one's are still being settled
+                    try {
+                        if (ex != null) {
+                            // Increases are relative, so they go back to the
+                            // pending pile for the next sync rather than be lost
+                            playerDataService.onSyncFailed(sentData.get(), RuneProfileApiClient.mayHaveArrived(ex));
+                        } else {
+                            // Only drops what this sync sent — anything obtained while it
+                            // was in flight stays pending for the next one
+                            playerDataService.onSyncSucceeded(sentData.get());
+                        }
+                    } finally {
+                        syncInProgress.set(false);
+                    }
                     boolean followUpRequested = syncRequestedWhileRunning.getAndSet(false);
 
                     if (ex != null) {
@@ -289,9 +303,6 @@ public class RuneProfilePlugin extends Plugin {
 
                         final String errorMessage = Utils.getApiErrorMessage(ex, "Failed to update your profile.");
 
-                        // Increases are relative, so they go back to the
-                        // pending pile for the next sync rather than be lost
-                        playerDataService.onSyncFailed(sentData.get(), RuneProfileApiClient.mayHaveArrived(ex));
                         autoSyncScheduler.onSyncFinished(false);
                         runSkippedSync(followUpRequested);
 
@@ -322,9 +333,6 @@ public class RuneProfilePlugin extends Plugin {
                                 + " follow_up=" + followUpRequested);
                     }
 
-                    // Only drops what this sync sent — anything obtained while it
-                    // was in flight stays pending for the next one
-                    playerDataService.onSyncSucceeded(data);
                     autoSyncScheduler.onSyncFinished(true);
                     eventBus.post(new ProfileUpdated());
 

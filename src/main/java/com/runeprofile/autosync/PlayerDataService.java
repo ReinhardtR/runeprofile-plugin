@@ -98,8 +98,13 @@ public class PlayerDataService {
     }
 
     /** See {@link CollectionLogItems#onItemRead}. */
-    public void onCollectionLogItemRead(int itemId) {
-        items.onItemRead(itemId);
+    public void onCollectionLogItemRead(int itemId, int quantity) {
+        items.onItemRead(itemId, quantity, client.getTickCount());
+    }
+
+    /** See {@link CollectionLogItems#onReadAborted}. */
+    public void onCollectionLogReadAborted() {
+        items.onReadAborted();
     }
 
     /** A full transmit finished with these quantities. */
@@ -114,7 +119,7 @@ public class PlayerDataService {
 
     /** See {@link CollectionLogItems#addLoot}. */
     public int addLoot(int itemId, int quantity, boolean fromChest) {
-        return items.addLoot(itemId, quantity, fromChest, System.currentTimeMillis());
+        return items.addLoot(itemId, quantity, fromChest, System.currentTimeMillis(), client.getTickCount());
     }
 
     /** See {@link CollectionLogItems#isJustListedAsNew}. */

@@ -47,7 +47,7 @@ public class AutoSyncScheduler {
     private static final int MAX_DELTA_RETRIES = 2;
 
     // Store remaining time when paused on logout (in milliseconds)
-    private static final TimeUnit PAUSE_TIME_UNIT = TimeUnit.SECONDS;
+    private static final TimeUnit PAUSE_TIME_UNIT = TimeUnit.MILLISECONDS;
     private long remainingSyncPause = 0;
 
     private static final int RAPID_SYNC_SECONDS = 3;
@@ -104,9 +104,7 @@ public class AutoSyncScheduler {
             }
 
             // Items and increases kept from before a logout or a failed sync
-            if (playerDataService.hasUnsentChanges()) {
-                scheduleDeltaSyncIfIdle();
-            }
+            sendUnsentChanges();
         }
     }
 
@@ -133,15 +131,17 @@ public class AutoSyncScheduler {
     public synchronized void onSyncFinished(boolean succeeded) {
         if (succeeded) {
             failedSyncsInARow = 0;
-            return;
+        } else {
+            failedSyncsInARow++;
         }
-        if (++failedSyncsInARow <= MAX_DELTA_RETRIES && playerDataService.hasUnsentChanges()) {
-            scheduleDeltaSyncIfIdle();
-        }
+        // Also after a success: a sync that carries a log read leaves increases
+        // on those items for the next one
+        sendUnsentChanges();
     }
 
-    private synchronized void scheduleDeltaSyncIfIdle() {
-        if (deltaSyncFuture == null) {
+    private synchronized void sendUnsentChanges() {
+        if (deltaSyncFuture == null && failedSyncsInARow <= MAX_DELTA_RETRIES
+                && playerDataService.hasUnsentChanges()) {
             scheduleDeltaSync();
         }
     }
