@@ -331,6 +331,17 @@ public class CollectionLogItemsTest {
     }
 
     @Test
+    public void chestOpenedWhileTheLogThatHasItsNewItemIsBeingReadAddsNothing() {
+        items.creditNewItem(WHIP, true, NOW);
+        items.onItemRead(WHIP, 1, TICK);
+
+        assertEquals(0, items.addLoot(WHIP, 1, true, NOW + 1000, TICK + 1));
+        items.onTransmitted(map(WHIP, 1));
+        assertEquals(map(WHIP, 1), sync().items);
+        assertFalse(items.hasUnsentChanges());
+    }
+
+    @Test
     public void itemObtainedWhileTheLogIsBeingReadIsStillNew() {
         items.onItemRead(WHIP, 0, TICK);
         items.creditNewItem(WHIP, true, NOW);

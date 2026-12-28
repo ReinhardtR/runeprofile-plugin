@@ -170,20 +170,20 @@ class CollectionLogItems {
         }
 
         int increase = quantity;
+        Reading read = reading.get(itemId);
         AwaitingLoot awaiting = awaitingLoot.get(itemId);
         if (awaiting != null) {
             long age = now - awaiting.creditedAt;
             if (age <= (fromChest ? NEW_ITEM_CHEST_WINDOW_MILLIS : NEW_ITEM_LOOT_WINDOW_MILLIS)) {
                 // The drop that made the item new: only what it holds beyond
-                // the quantity already synced is an increase
-                increase = quantity - awaiting.sentQuantity;
+                // the quantity already synced or read is an increase
+                increase = quantity - Math.max(awaiting.sentQuantity, read != null ? read.quantity : 0);
                 awaitingLoot.remove(itemId);
             } else if (age > NEW_ITEM_CHEST_WINDOW_MILLIS) {
                 awaitingLoot.remove(itemId);
             }
         }
 
-        Reading read = reading.get(itemId);
         if (read != null && read.quantity > 0 && read.tick == tick) {
             // Loot is reported at the end of its tick, so which came first is
             // unknown. Missing one until the next read beats counting it twice
