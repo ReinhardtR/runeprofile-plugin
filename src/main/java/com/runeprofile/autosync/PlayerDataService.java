@@ -9,7 +9,8 @@ import com.runeprofile.utils.AccountHash;
 import com.runeprofile.utils.DiagnosticsLog;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
-import net.runelite.api.clan.*;
+import net.runelite.api.clan.ClanID;
+import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.EventBus;
@@ -22,11 +23,16 @@ import javax.inject.Singleton;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 @Slf4j
 @Singleton
 public class PlayerDataService {
+    // The game's clan tab shows "No current clan" for these when it has no clan data.
+    // For other values it is connecting, fetching data or unavailable.
+    private static final Set<Integer> NO_CLAN_STATUSES = Set.of(1, 3);
+
     @Inject
     private EventBus eventBus;
 
@@ -229,22 +235,17 @@ public class PlayerDataService {
         return 1;
     }
 
+    // Null means "unknown", which leaves the clan on the profile as it is.
     public @Nullable PlayerClanData getPlayerClanData(Player player) {
-        if (!config.includeClanData()) return new PlayerClanData("", -1, -1, "");
+        if (!config.includeClanData()) return PlayerClanData.NONE;
 
         ClanSettings clanSettings = client.getClanSettings();
-        if (clanSettings == null) return new PlayerClanData("", -1, -1, ""); // not in a clan
+        if (clanSettings == null) {
+            int status = client.getVarbitValue(VarbitID.CLAN_AFFINITYSTATUS);
+            return NO_CLAN_STATUSES.contains(status) ? PlayerClanData.NONE : null;
+        }
 
-        ClanMember member = clanSettings.findMember(player.getName());
-        if (member == null) return null;
-
-        ClanRank rank = member.getRank();
-        if (rank == null) return null;
-
-        ClanTitle title = clanSettings.titleForRank(rank);
-        if (title == null) return null;
-
-        return new PlayerClanData(clanSettings.getName(), rank.getRank(), title.getId(), title.getName());
+        return PlayerClanData.of(clanSettings, player.getName());
     }
 
     public @Nullable String getPlayerGroupName() {
