@@ -63,7 +63,7 @@ public class PetDropDetectorTest {
         detector.onGameMessage(DUPLICATE, PETS);
         assertNull(detector.onTick());
         detector.onClanBroadcast(
-                "[The Pax] Iron-Man 1 has a funny feeling like he would have been followed: Vorki at 1,050 killcount.",
+                "[Test Clan] Iron-Man 1 has a funny feeling like he would have been followed: Vorki at 1,050 killcount.",
                 "Iron-Man\u00A01", PETS);
         assertEquals(VORKI, detector.onTick().itemId);
     }

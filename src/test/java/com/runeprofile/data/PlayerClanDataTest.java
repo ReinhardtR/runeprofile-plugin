@@ -20,7 +20,7 @@ public class PlayerClanDataTest {
     public void readsTheClanOfThePlayer() {
         ClanSettings clan = clan(new ClanTitle(7, "Recruit"), member("Iron_Bob", RECRUIT), member("Big\u00a0Boss", ClanRank.OWNER));
 
-        assertEquals(new PlayerClanData("The Pax", 10, 7, "Recruit", "2024-03-09", "Big Boss"), PlayerClanData.of(clan, "Iron_Bob"));
+        assertEquals(new PlayerClanData("Test Clan", 10, 7, "Recruit", "2024-03-09", "Big Boss"), PlayerClanData.of(clan, "Iron_Bob"));
     }
 
     @Test
@@ -40,7 +40,7 @@ public class PlayerClanDataTest {
     public void keepsTheClanWhenTheRankHasNoTitle() {
         ClanSettings clan = clan(null, member("Bob", RECRUIT), member("Boss", ClanRank.OWNER));
 
-        assertEquals(new PlayerClanData("The Pax", 10, -1, "Member", "2024-03-09", "Boss"), PlayerClanData.of(clan, "Bob"));
+        assertEquals(new PlayerClanData("Test Clan", 10, -1, "Member", "2024-03-09", "Boss"), PlayerClanData.of(clan, "Bob"));
         assertEquals("Owner", PlayerClanData.of(clan, "Boss").getTitle());
     }
 
@@ -86,7 +86,7 @@ public class PlayerClanDataTest {
         return new ClanSettings() {
             @Override
             public String getName() {
-                return "The Pax";
+                return "Test Clan";
             }
 
             @Override
