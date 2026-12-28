@@ -202,10 +202,10 @@ public class PlayerDataService {
     }
 
     public @Nullable PlayerClanData getPlayerClanData(Player player) {
-        if (!config.includeClanData()) return new PlayerClanData("", -1, -1, "");
+        if (!config.includeClanData()) return new PlayerClanData("", -1, -1, "", null);
 
         ClanSettings clanSettings = client.getClanSettings();
-        if (clanSettings == null) return new PlayerClanData("", -1, -1, ""); // not in a clan
+        if (clanSettings == null) return new PlayerClanData("", -1, -1, "", null); // not in a clan
 
         ClanMember member = clanSettings.findMember(player.getName());
         if (member == null) return null;
@@ -216,7 +216,15 @@ public class PlayerDataService {
         ClanTitle title = clanSettings.titleForRank(rank);
         if (title == null) return null;
 
-        return new PlayerClanData(clanSettings.getName(), rank.getRank(), title.getId(), title.getName());
+        return new PlayerClanData(clanSettings.getName(), rank.getRank(), title.getId(), title.getName(), getClanOwner(clanSettings));
+    }
+
+    private @Nullable String getClanOwner(ClanSettings clanSettings) {
+        return clanSettings.getMembers().stream()
+                .filter(member -> ClanRank.OWNER.equals(member.getRank()))
+                .map(ClanMember::getName)
+                .findFirst()
+                .orElse(null);
     }
 
     public @Nullable String getPlayerGroupName() {
