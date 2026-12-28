@@ -8,7 +8,8 @@ import com.runeprofile.modelexporter.GlbExporter;
 import com.runeprofile.utils.AccountHash;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
-import net.runelite.api.clan.*;
+import net.runelite.api.clan.ClanID;
+import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.EventBus;
@@ -28,6 +29,10 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 @Singleton
 public class PlayerDataService {
+    // The game's clan tab shows "Connecting..." and "Fetching data..." for these
+    private static final int CLAN_STATUS_CONNECTING = 0;
+    private static final int CLAN_STATUS_FETCHING = 2;
+
     @Inject
     private EventBus eventBus;
 
@@ -201,30 +206,18 @@ public class PlayerDataService {
         }
     }
 
+    // Null means "unknown", which leaves the clan on the profile as it is.
     public @Nullable PlayerClanData getPlayerClanData(Player player) {
-        if (!config.includeClanData()) return new PlayerClanData("", -1, -1, "", null);
+        if (!config.includeClanData()) return PlayerClanData.NONE;
 
         ClanSettings clanSettings = client.getClanSettings();
-        if (clanSettings == null) return new PlayerClanData("", -1, -1, "", null); // not in a clan
+        if (clanSettings == null) {
+            int status = client.getVarbitValue(VarbitID.CLAN_AFFINITYSTATUS);
+            boolean isLoading = status == CLAN_STATUS_CONNECTING || status == CLAN_STATUS_FETCHING;
+            return isLoading ? null : PlayerClanData.NONE;
+        }
 
-        ClanMember member = clanSettings.findMember(player.getName());
-        if (member == null) return null;
-
-        ClanRank rank = member.getRank();
-        if (rank == null) return null;
-
-        ClanTitle title = clanSettings.titleForRank(rank);
-        if (title == null) return null;
-
-        return new PlayerClanData(clanSettings.getName(), rank.getRank(), title.getId(), title.getName(), getClanOwner(clanSettings));
-    }
-
-    private @Nullable String getClanOwner(ClanSettings clanSettings) {
-        return clanSettings.getMembers().stream()
-                .filter(member -> ClanRank.OWNER.equals(member.getRank()))
-                .map(ClanMember::getName)
-                .findFirst()
-                .orElse(null);
+        return PlayerClanData.of(clanSettings, player.getName());
     }
 
     public @Nullable String getPlayerGroupName() {
