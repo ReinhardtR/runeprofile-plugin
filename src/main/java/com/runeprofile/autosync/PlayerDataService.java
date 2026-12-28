@@ -11,6 +11,8 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
 import net.runelite.api.clan.ClanID;
 import net.runelite.api.clan.ClanSettings;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.EventBus;
@@ -61,12 +63,24 @@ public class PlayerDataService {
     // the player sees them: transmits, new items and loot.
     private final CollectionLogItems items = new CollectionLogItems();
 
+    private final LoginLoading loginLoading = new LoginLoading();
+
     public void startUp() {
         eventBus.register(this);
     }
 
     public void shutDown() {
         eventBus.unregister(this);
+    }
+
+    @Subscribe
+    public void onGameStateChanged(GameStateChanged event) {
+        loginLoading.onGameState(event.getGameState());
+    }
+
+    @Subscribe
+    public void onGameTick(GameTick event) {
+        loginLoading.onGameTick();
     }
 
     @Subscribe
@@ -142,16 +156,26 @@ public class PlayerDataService {
         return accountIdFuture;
     }
 
+    /** Right after a login or world hop, waits until the game has sent the player's data. */
     public CompletableFuture<PlayerData> getPlayerDataAsync() {
         CompletableFuture<PlayerData> playerDataFuture = new CompletableFuture<>();
         clientThread.invokeLater(() -> {
+            boolean isInGame = LoginLoading.isInGame(client.getGameState());
+            if (isInGame && !loginLoading.isDone()) {
+                return false; // runs again next frame
+            }
+
             // The future must always complete: a caller holding the sync lock
             // would otherwise never release it (e.g. logging out mid-build)
             try {
+                if (!isInGame) {
+                    throw new IllegalStateException("Player is not logged in");
+                }
                 playerDataFuture.complete(buildPlayerData());
             } catch (Exception e) {
                 playerDataFuture.completeExceptionally(e);
             }
+            return true;
         });
         return playerDataFuture;
     }
