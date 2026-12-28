@@ -35,4 +35,21 @@ public class ClientVariablesTest {
         assertEquals(new ClientVariables(), read(null, Map.of()));
         assertEquals(new ClientVariables(), read(manifest("{\"version\":5}"), Map.of()));
     }
+
+    // As the client does for an id its cache does not have
+    @Test
+    public void skipsWhatTheClientDoesNotKnow() {
+        Client client = (Client) Proxy.newProxyInstance(Client.class.getClassLoader(), new Class[]{Client.class},
+                (proxy, method, args) -> {
+                    if ((int) args[0] == 99999) {
+                        throw new IndexOutOfBoundsException("unknown");
+                    }
+                    return 7;
+                });
+        ClientVariables variables = ClientVariables.read(client,
+                manifest("{\"trackedVarps\":[99999,4480],\"trackedVarbits\":[99999,11961]}"));
+
+        assertEquals(Map.of(4480, 7), variables.getVarps());
+        assertEquals(Map.of(11961, 7), variables.getVarbits());
+    }
 }

@@ -104,7 +104,7 @@ public class CollectionLogItemsTest {
     @Test
     public void chestOpenedAfterTheNewItemFailedToSyncIsNotADuplicate() {
         items.creditNewItem(WHIP, true, NOW);
-        items.onSyncFailed(items.buildPayload());
+        items.onSyncFailed(items.buildPayload(), false);
         items.addLoot(WHIP, 1, true, NOW + 60_000);
         assertEquals(map(WHIP, 1), sync().items);
     }
@@ -114,7 +114,7 @@ public class CollectionLogItemsTest {
         assertFalse(items.hasUnsentChanges());
         items.creditNewItem(WHIP, true, NOW);
         assertTrue(items.hasUnsentChanges());
-        items.onSyncFailed(items.buildPayload());
+        items.onSyncFailed(items.buildPayload(), false);
         assertTrue(items.hasUnsentChanges());
         assertTrue(items.hasUnsentNewItems());
         sync();
@@ -128,7 +128,7 @@ public class CollectionLogItemsTest {
         sync();
         items.onTransmitted(map(WHIP, 2));
         items.addLoot(WHIP, 1, false, NOW);
-        items.onSyncFailed(items.buildPayload());
+        items.onSyncFailed(items.buildPayload(), false);
         assertTrue(items.hasUnsentChanges());
     }
 
@@ -173,7 +173,7 @@ public class CollectionLogItemsTest {
         CollectionLogItems.Payload payload = items.buildPayload();
         items.clear();
 
-        items.onSyncFailed(payload);
+        items.onSyncFailed(payload, false);
 
         assertEquals(0, items.pendingDeltaCount());
     }
@@ -185,7 +185,7 @@ public class CollectionLogItemsTest {
         CollectionLogItems.Payload payload = items.buildPayload();
         items.onTransmitted(map(WHIP, 7));
 
-        items.onSyncFailed(payload);
+        items.onSyncFailed(payload, false);
 
         assertEquals(map(SHARDS, 5), items.pendingDeltas());
     }
@@ -235,7 +235,7 @@ public class CollectionLogItemsTest {
         CollectionLogItems.Payload payload = items.buildPayload();
         items.addLoot(WHIP, 2, false, NOW);
 
-        items.onSyncFailed(payload);
+        items.onSyncFailed(payload, false);
 
         assertEquals(map(WHIP, 3), items.pendingDeltas());
     }
@@ -246,7 +246,7 @@ public class CollectionLogItemsTest {
         CollectionLogItems.Payload payload = items.buildPayload();
         items.onTransmitted(map(WHIP, 7));
 
-        items.onSyncFailed(payload);
+        items.onSyncFailed(payload, false);
 
         assertEquals(0, items.pendingDeltaCount());
     }
@@ -261,5 +261,91 @@ public class CollectionLogItemsTest {
 
         assertEquals(map(WHIP, 9), items.expected());
         assertTrue(!items.hasUnsyncedItems());
+    }
+
+    @Test
+    public void lootWhileTheLogIsBeingReadIsAddedToItsCount() {
+        items.addLoot(WHIP, 1, false, NOW);
+        items.onItemRead(WHIP);
+        items.addLoot(WHIP, 1, false, NOW);
+        items.onTransmitted(map(WHIP, 5));
+
+        assertEquals(map(WHIP, 6), sync().items);
+    }
+
+    @Test
+    public void lootSyncedWhileTheLogIsBeingReadIsStillInItsCount() {
+        items.onItemRead(WHIP);
+        items.addLoot(WHIP, 1, false, NOW);
+        sync();
+        items.onTransmitted(map(WHIP, 5));
+
+        assertEquals(map(WHIP, 6), sync().items);
+    }
+
+    @Test
+    public void itemObtainedWhileTheLogIsBeingReadIsStillNew() {
+        items.onItemRead(WHIP);
+        items.creditNewItem(WHIP, true, NOW);
+        items.onTransmitted(map(WHIP, 0));
+
+        assertTrue(items.hasUnsentNewItems());
+        assertEquals(map(WHIP, 1), sync().items);
+    }
+
+    @Test
+    public void aSyncThatMayHaveArrivedIsNotAddedTwice() {
+        items.addLoot(WHIP, 1, false, NOW);
+        items.creditNewItem(SHARDS, true, NOW);
+        items.addLoot(SHARDS, 93, false, NOW);
+        items.onSyncFailed(items.buildPayload(), true);
+
+        CollectionLogItems.Payload payload = sync();
+        assertEquals(map(SHARDS, 93), payload.items);
+        assertEquals(map(), payload.deltas);
+    }
+
+    @Test
+    public void anIncreaseOnAKnownCountIsSentAgainAsThatCount() {
+        items.onTransmitted(map(WHIP, 5));
+        items.addLoot(WHIP, 1, false, NOW);
+        items.onSyncFailed(items.buildPayload(), true);
+
+        assertEquals(map(WHIP, 6), sync().items);
+        assertFalse(items.hasUnsentChanges());
+    }
+
+    @Test
+    public void viewingAnotherLogAfterAFailedSyncKeepsWhatWasLooted() {
+        items.onTransmitted(map(WHIP, 5));
+        items.addLoot(WHIP, 1, false, NOW);
+        items.creditNewItem(SHARDS, true, NOW);
+        items.addLoot(SHARDS, 3, false, NOW);
+        items.onSyncFailed(items.buildPayload(), false);
+        items.clearTransmitted();
+
+        CollectionLogItems.Payload payload = sync();
+        assertEquals(map(SHARDS, 3), payload.items);
+        assertEquals(map(WHIP, 1), payload.deltas);
+    }
+
+    @Test
+    public void aStackFromAChestOpenedAfterAFailedSyncIsWhole() {
+        items.creditNewItem(SHARDS, true, NOW);
+        items.onSyncFailed(items.buildPayload(), false);
+        items.addLoot(SHARDS, 93, true, NOW + 60_000);
+
+        assertEquals(map(SHARDS, 93), sync().items);
+    }
+
+    @Test
+    public void aSyncFinishingAfterAnAccountSwitchIsNotTheNewAccounts() {
+        items.creditNewItem(WHIP, true, NOW);
+        CollectionLogItems.Payload payload = items.buildPayload();
+        items.clear();
+        items.onSyncSucceeded(payload);
+        items.creditNewItem(WHIP, false, NOW);
+
+        assertEquals(map(WHIP, 1), sync().items);
     }
 }

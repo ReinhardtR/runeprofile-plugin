@@ -291,8 +291,9 @@ public class RuneProfilePlugin extends Plugin {
 
                         // Increases are relative, so they go back to the
                         // pending pile for the next sync rather than be lost
-                        playerDataService.onSyncFailed(sentData.get());
+                        playerDataService.onSyncFailed(sentData.get(), RuneProfileApiClient.mayHaveArrived(ex));
                         autoSyncScheduler.onSyncFinished(false);
+                        runSkippedSync(followUpRequested);
 
                         diagnosticsLog.write("SYNC", "failed (" + eventSource + ") after "
                                 + (System.currentTimeMillis() - startedAt) + "ms: " + errorMessage
@@ -327,11 +328,15 @@ public class RuneProfilePlugin extends Plugin {
                     autoSyncScheduler.onSyncFinished(true);
                     eventBus.post(new ProfileUpdated());
 
-                    if (followUpRequested && autoSyncScheduler.isEnabled()) {
-                        log.debug("Running the sync that was skipped while this one was in progress");
-                        autoSyncScheduler.startRapidSync("skipped-sync-follow-up");
-                    }
+                    runSkippedSync(followUpRequested);
                 });
+    }
+
+    private void runSkippedSync(boolean requested) {
+        if (requested && autoSyncScheduler.isEnabled()) {
+            log.debug("Running the sync that was skipped while another was in progress");
+            autoSyncScheduler.startRapidSync("skipped-sync-follow-up");
+        }
     }
 
     /**

@@ -153,6 +153,7 @@ public class CollectionLogWidgetSubscriber {
 
         // Applied all at once when the transmit is over, see onGameTick
         transmitted.put(itemId, quantity);
+        playerDataService.onCollectionLogItemRead(itemId);
     }
 
     // When the collection log is opened, automatically make the server transmit every clog

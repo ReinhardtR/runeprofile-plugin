@@ -4,6 +4,7 @@ import com.runeprofile.events.ServerLootReceived;
 import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.PlayerState;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
@@ -18,6 +19,7 @@ import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.game.ItemStack;
+import net.runelite.client.util.Text;
 
 import javax.annotation.Nullable;
 import javax.inject.Inject;
@@ -117,7 +119,12 @@ public class RewardContainerSubscriber {
 
     @Subscribe
     public void onChatMessage(ChatMessage chatMessage) {
-        if (CLUE_COMPLETED.matcher(chatMessage.getMessage()).find()) {
+        ChatMessageType type = chatMessage.getType();
+        if (type != ChatMessageType.GAMEMESSAGE && type != ChatMessageType.SPAM && type != ChatMessageType.MESBOX) {
+            return;
+        }
+
+        if (CLUE_COMPLETED.matcher(Text.removeTags(chatMessage.getMessage())).find()) {
             expectingClueRewardUntilTick = client.getTickCount() + CLUE_REWARD_WINDOW_TICKS;
             diagnosticsLog.write("LOOT", "clue completed, expecting its reward container");
         }

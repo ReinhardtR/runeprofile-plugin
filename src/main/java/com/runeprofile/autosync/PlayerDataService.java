@@ -97,6 +97,11 @@ public class PlayerDataService {
         items.clearSynced();
     }
 
+    /** See {@link CollectionLogItems#onItemRead}. */
+    public void onCollectionLogItemRead(int itemId) {
+        items.onItemRead(itemId);
+    }
+
     /** A full transmit finished with these quantities. */
     public void onCollectionLogTransmitted(Map<Integer, Integer> transmitted) {
         items.onTransmitted(transmitted);
@@ -149,9 +154,10 @@ public class PlayerDataService {
         }
     }
 
-    public void onSyncFailed(@Nullable PlayerData sentData) {
+    /** See {@link CollectionLogItems#onSyncFailed}. */
+    public void onSyncFailed(@Nullable PlayerData sentData, boolean mayHaveArrived) {
         if (sentData != null) {
-            items.onSyncFailed(new CollectionLogItems.Payload(sentData.getItems(), sentData.getItemDeltas()));
+            items.onSyncFailed(new CollectionLogItems.Payload(sentData.getItems(), sentData.getItemDeltas()), mayHaveArrived);
         }
     }
 

@@ -2,6 +2,7 @@ package com.runeprofile;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.runeprofile.data.*;
 import com.runeprofile.data.activities.ActivitiesResponse;
 import com.runeprofile.data.activities.ActivityRecord;
@@ -13,7 +14,12 @@ import okhttp3.*;
 
 import javax.annotation.Nullable;
 import javax.inject.Inject;
+import javax.net.ssl.SSLHandshakeException;
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -156,6 +162,31 @@ public class RuneProfileApiClient {
         } catch (IOException e) {
             throw new RuneProfileApiException("Error reading response body");
         }
+    }
+
+    /**
+     * Whether a failed request may still have been carried out: it was sent, but
+     * the answer never came or could not be read.
+     */
+    public static boolean mayHaveArrived(@Nullable Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof RuneProfileApiException) {
+                return ((RuneProfileApiException) cause).getStatusCode() == -1;
+            }
+            if (cause instanceof JsonParseException) {
+                return true;
+            }
+            if (cause instanceof IOException) {
+                String message = String.valueOf(cause.getMessage()).toLowerCase();
+                boolean neverConnected = cause instanceof ConnectException
+                        || cause instanceof NoRouteToHostException
+                        || cause instanceof UnknownHostException
+                        || cause instanceof SSLHandshakeException
+                        || (cause instanceof SocketTimeoutException && message.contains("connect"));
+                return !neverConnected;
+            }
+        }
+        return false;
     }
 
     public CompletableFuture<UpdateProfileResult> updateProfileAsync(PlayerData data, String eventSource) {

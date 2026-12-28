@@ -12,6 +12,7 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
@@ -50,6 +51,9 @@ public class CollectionLastItemSubscriber {
     // the list being filled for the first time or replaced with someone else's
     private static final int MAX_PLAUSIBLE_NEW_ITEMS = 6;
 
+    // Not the settings' group: saving there tells everything that follows the
+    // settings that they changed, which among others restarts the sync timer
+    private static final String BASELINE_CONFIG_GROUP = RuneProfilePlugin.CONFIG_GROUP + "-data";
     private static final String BASELINE_CONFIG_KEY = "clogLastItems";
 
     @Inject
@@ -57,6 +61,9 @@ public class CollectionLastItemSubscriber {
 
     @Inject
     private Client client;
+
+    @Inject
+    private ClientThread clientThread;
 
     @Inject
     private ConfigManager configManager;
@@ -84,6 +91,12 @@ public class CollectionLastItemSubscriber {
 
     public void startUp() {
         eventBus.register(this);
+        // Turned on while playing: no login is coming
+        clientThread.invokeLater(() -> {
+            if (loggedInTick < 0 && LoginLoading.isInGame(client.getGameState())) {
+                loggedInTick = client.getTickCount();
+            }
+        });
     }
 
     public void shutDown() {
@@ -297,7 +310,7 @@ public class CollectionLastItemSubscriber {
 
     private Map<Integer, Integer> loadBaseline() {
         try {
-            String stored = configManager.getRSProfileConfiguration(RuneProfilePlugin.CONFIG_GROUP, BASELINE_CONFIG_KEY);
+            String stored = configManager.getRSProfileConfiguration(BASELINE_CONFIG_GROUP, BASELINE_CONFIG_KEY);
             if (stored == null) {
                 return null;
             }
@@ -334,7 +347,7 @@ public class CollectionLastItemSubscriber {
             }
             builder.append(entry.getKey()).append(':').append(entry.getValue());
         }
-        configManager.setRSProfileConfiguration(RuneProfilePlugin.CONFIG_GROUP, BASELINE_CONFIG_KEY, builder.toString());
+        configManager.setRSProfileConfiguration(BASELINE_CONFIG_GROUP, BASELINE_CONFIG_KEY, builder.toString());
     }
 
     private String describe(Map<Integer, Integer> list) {

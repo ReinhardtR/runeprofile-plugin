@@ -54,7 +54,7 @@ no inventory diffing.
 Covered: Barrows, Chambers of Xeric, Theatre of Blood, Tombs of Amascut, the
 Fractured Archive, Lunar Chest, Fortis Colosseum, Fishing Trawler, Drift Net,
 Kingdom of Miscellania, and clue caskets. Clue rewards share Barrows' container,
-so it is only read right after a clue completion message.
+so it is only read right after the game's own clue completion message.
 
 Raid chests can be reopened on the same loot, also from outside the raid: what is
 left in the Fractured Archive chest waits in the Loot Wheelbarrow in the lobby.
@@ -124,9 +124,13 @@ shop or quest obtain still counts as a duplicate. Items listed while the plugin
 was not running expect no loot.
 
 A full log read's counts apply when the read finishes, together with dropping
-the pending increases for every item it names. Increases leave the pending pile
-when a payload is built and go back on failure, except for items a log read
-replaced meanwhile, and none after an account switch, so none is sent twice.
+the increases that were pending for an item when the game sent it. Increases
+leave the pending pile when a payload is built and go back on failure, except for
+items a log read replaced meanwhile, and none after an account switch.
+
+When a sync was sent but its answer never came, the server may have applied it.
+Counts are sent again, which is harmless. Increases are not: a duplicate missing
+until the next full log read is better than one counted twice.
 
 ### When it syncs — `AutoSyncScheduler`
 
