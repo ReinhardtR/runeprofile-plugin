@@ -15,6 +15,9 @@ import java.util.Locale;
 public class PlayerClanData {
     public static final PlayerClanData NONE = new PlayerClanData("", -1, -1, "", null, null);
 
+    // RuneLite counts from 2002, so a missing join date comes out as a day in that year
+    private static final LocalDate CLANS_RELEASED = LocalDate.of(2021, 5, 1);
+
     private final String name;
     private final int rank;
     private final int icon;
@@ -32,14 +35,13 @@ public class PlayerClanData {
 
         ClanRank rank = player.getRank();
         ClanTitle title = clan.titleForRank(rank);
-        LocalDate joinDate = player.getJoinDate();
 
         return new PlayerClanData(
                 clan.getName(),
                 rank.getRank(),
                 title == null ? -1 : title.getId(),
                 title == null ? defaultTitle(rank) : title.getName(),
-                joinDate == null ? null : joinDate.toString(),
+                joinedOn(player),
                 findOwner(clan));
     }
 
@@ -65,6 +67,11 @@ public class PlayerClanData {
     // Names hold letters, digits and separators, and the game treats every separator as the same
     private static String nameKey(String name) {
         return Text.removeTags(name).replaceAll("[^A-Za-z0-9]", " ").trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static @Nullable String joinedOn(ClanMember player) {
+        LocalDate date = player.getJoinDate();
+        return date == null || date.isBefore(CLANS_RELEASED) ? null : date.toString();
     }
 
     private static String defaultTitle(ClanRank rank) {

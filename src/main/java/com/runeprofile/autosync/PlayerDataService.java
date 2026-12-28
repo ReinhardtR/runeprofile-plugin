@@ -23,15 +23,16 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Singleton
 public class PlayerDataService {
-    // The game's clan tab shows "Connecting..." and "Fetching data..." for these
-    private static final int CLAN_STATUS_CONNECTING = 0;
-    private static final int CLAN_STATUS_FETCHING = 2;
+    // The game's clan tab shows "No current clan" for these when it has no clan data.
+    // For other values it is connecting, fetching data or unavailable.
+    private static final Set<Integer> NO_CLAN_STATUSES = Set.of(1, 3);
 
     @Inject
     private EventBus eventBus;
@@ -120,10 +121,14 @@ public class PlayerDataService {
     public CompletableFuture<PlayerData> getPlayerDataAsync() {
         CompletableFuture<PlayerData> playerDataFuture = new CompletableFuture<>();
         clientThread.invokeLater(() -> {
+            Player player = client.getLocalPlayer();
+            if (player == null) {
+                playerDataFuture.completeExceptionally(new IllegalStateException("Player is not available yet"));
+                return;
+            }
+
             Manifest manifest = manifestService.getManifest();
             PlayerData playerData = new PlayerData();
-
-            Player player = client.getLocalPlayer();
 
             playerData.setId(AccountHash.getHashed(client));
             playerData.setUsername(player.getName());
@@ -213,8 +218,7 @@ public class PlayerDataService {
         ClanSettings clanSettings = client.getClanSettings();
         if (clanSettings == null) {
             int status = client.getVarbitValue(VarbitID.CLAN_AFFINITYSTATUS);
-            boolean isLoading = status == CLAN_STATUS_CONNECTING || status == CLAN_STATUS_FETCHING;
-            return isLoading ? null : PlayerClanData.NONE;
+            return NO_CLAN_STATUSES.contains(status) ? PlayerClanData.NONE : null;
         }
 
         return PlayerClanData.of(clanSettings, player.getName());

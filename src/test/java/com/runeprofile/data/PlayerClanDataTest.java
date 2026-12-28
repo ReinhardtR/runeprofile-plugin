@@ -52,7 +52,18 @@ public class PlayerClanDataTest {
         assertNull(PlayerClanData.of(clan, null));
     }
 
+    @Test
+    public void leavesOutAMissingJoinDate() {
+        ClanSettings clan = clan(null, member("Bob", RECRUIT, LocalDate.of(2002, 2, 27)));
+
+        assertNull(PlayerClanData.of(clan, "Bob").getJoinedOn());
+    }
+
     private static ClanMember member(String name, ClanRank rank) {
+        return member(name, rank, JOINED);
+    }
+
+    private static ClanMember member(String name, ClanRank rank, LocalDate joined) {
         return new ClanMember() {
             @Override
             public String getName() {
@@ -66,7 +77,7 @@ public class PlayerClanDataTest {
 
             @Override
             public LocalDate getJoinDate() {
-                return JOINED;
+                return joined;
             }
         };
     }
