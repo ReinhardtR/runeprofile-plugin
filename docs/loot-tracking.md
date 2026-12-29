@@ -151,8 +151,8 @@ until the next full log read is better than one counted twice.
   successful sync left behind goes on the same timer, such as the part of an
   increase above 1,000, the most the server applies to one item per sync.
 - Increases survive a logout and are sent after the next login. They are dropped
-  when the client switches to another account, and lost when the client or plugin
-  is closed before they were sent. The next full log read corrects those counts.
+  when the client switches to another account or to a seasonal world, and lost
+  when the client or plugin is closed before they were sent. The next full log read corrects those counts.
 - After a login or world hop, a sync waits about 8 ticks for the game to send the
   player's data (`LoginLoading`).
 

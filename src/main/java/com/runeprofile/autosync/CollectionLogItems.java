@@ -119,10 +119,11 @@ class CollectionLogItems {
             } else {
                 deltas.remove(itemId);
             }
-            if (read != null && read.listedAsNewSince) {
-                continue;
+            // A new item that was read stays new until the server has it: the
+            // read is dropped if another player's log is opened first
+            if (quantity == 0 && (read == null || !read.listedAsNewSince)) {
+                newItemIds.remove(itemId);
             }
-            newItemIds.remove(itemId);
             AwaitingLoot awaiting = awaitingLoot.get(itemId);
             if (awaiting != null) {
                 awaiting.sentQuantity = Math.max(awaiting.sentQuantity, quantity);

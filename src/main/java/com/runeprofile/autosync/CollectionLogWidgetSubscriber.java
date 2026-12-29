@@ -61,7 +61,6 @@ public class CollectionLogWidgetSubscriber {
     private AutoSyncScheduler autoSyncScheduler;
 
     private boolean isManualSync = false;
-    private boolean isAutoClogRetrieval = false;
     private int tickCollectionLogScriptFired = -1;
 
     // The log is read once each time it is opened: the setup script also runs
@@ -82,7 +81,6 @@ public class CollectionLogWidgetSubscriber {
 
     public void reset() {
         isManualSync = false;
-        isAutoClogRetrieval = false;
         tickCollectionLogScriptFired = -1;
         readRequestedThisOpen = false;
         transmitted.clear();
@@ -99,7 +97,8 @@ public class CollectionLogWidgetSubscriber {
     @Subscribe
     public void onGameStateChanged(GameStateChanged gameStateChanged) {
         GameState gameState = gameStateChanged.getGameState();
-        if (gameState != GameState.HOPPING && gameState != GameState.LOGGED_IN) {
+        // Loading a new area does not interrupt a read
+        if (gameState != GameState.HOPPING && !LoginLoading.isInGame(gameState)) {
             reset();
         }
     }
@@ -126,7 +125,6 @@ public class CollectionLogWidgetSubscriber {
                 log.debug("Collection log has unsynced items, syncing");
                 autoSyncScheduler.startRapidSync("collection-log-open");
             }
-            isAutoClogRetrieval = false;
         }
     }
 
@@ -178,11 +176,10 @@ public class CollectionLogWidgetSubscriber {
 
         // guard against re-triggering from the init script we run below (which
         // re-fires setup), and from tab switches while the log stays open
-        if (isAutoClogRetrieval || readRequestedThisOpen) {
+        if (readRequestedThisOpen) {
             return;
         }
 
-        isAutoClogRetrieval = true;
         readRequestedThisOpen = true;
         diagnosticsLog.write("CLOGTX", "requesting a full transmit");
         client.menuAction(-1, InterfaceID.Collection.SEARCH_TOGGLE, MenuAction.CC_OP, 1, -1, "Search", null);

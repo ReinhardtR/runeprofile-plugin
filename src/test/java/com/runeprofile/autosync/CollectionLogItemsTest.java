@@ -354,6 +354,29 @@ public class CollectionLogItemsTest {
     }
 
     @Test
+    public void aNewItemThatWasReadIsUnsentUntilASyncSucceeds() {
+        items.creditNewItem(WHIP, true, NOW);
+        items.onSyncFailed(items.buildPayload(), false);
+        items.onItemRead(WHIP, 3, TICK);
+        items.onTransmitted(map(WHIP, 3));
+        assertTrue(items.hasUnsentNewItems());
+
+        items.onSyncFailed(items.buildPayload(), false);
+        assertTrue(items.hasUnsentNewItems());
+        assertEquals(map(WHIP, 3), sync().items);
+        assertFalse(items.hasUnsentChanges());
+    }
+
+    @Test
+    public void aNewItemThatWasReadSurvivesViewingAnotherLog() {
+        items.creditNewItem(WHIP, true, NOW);
+        items.onTransmitted(map(WHIP, 1));
+        items.clearTransmitted();
+
+        assertEquals(map(WHIP, 1), sync().items);
+    }
+
+    @Test
     public void itemObtainedWhileTheLogIsBeingReadIsStillNew() {
         items.onItemRead(WHIP, 0, TICK);
         items.creditNewItem(WHIP, true, NOW);
