@@ -20,16 +20,18 @@ public class AccountNumberTest {
         assertEquals(false, PlayerState.isValidPlayerState(clientWith(-1)));
     }
 
-    // Every player of a private server has 0, and would share one profile
+    // Private servers count up from 1, or give everyone 0
     @Test
-    public void zeroIsNoAccount() {
-        assertNull(AccountHash.getHashed(clientWith(0)));
-        assertEquals(false, PlayerState.isValidPlayerState(clientWith(0)));
+    public void smallNumbersAreNoAccount() {
+        for (long accountHash : new long[]{0, 1, -2, 20694528, (1L << 32) - 1}) {
+            assertNull(AccountHash.getHashed(clientWith(accountHash)));
+            assertEquals(false, PlayerState.isValidPlayerState(clientWith(accountHash)));
+        }
     }
 
     @Test
     public void anythingElseIsAnAccount() {
-        for (long accountHash : new long[]{1, -2, 123456789L, Long.MIN_VALUE}) {
+        for (long accountHash : new long[]{1L << 32, -(1L << 32), Long.MAX_VALUE, Long.MIN_VALUE}) {
             assertNotNull(AccountHash.getHashed(clientWith(accountHash)));
             assertEquals(true, PlayerState.isValidPlayerState(clientWith(accountHash)));
         }

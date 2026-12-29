@@ -9,11 +9,15 @@ import java.util.Base64;
 
 public class AccountHash {
     /**
-     * -1 is not logged in. 0 is what a private server gives all its players,
-     * who would then share one profile.
+     * Account numbers of the real game are random and use all 64 bits, so one
+     * this small doesn't happen. Private servers count up from 1, or give all
+     * their players 0, who would then share one profile.
      */
+    private static final long SMALLEST_REAL = 1L << 32;
+
+    /** Also not when nobody is logged in, which is -1. */
     public static boolean isAccount(long accountHash) {
-        return accountHash != -1 && accountHash != 0;
+        return accountHash >= SMALLEST_REAL || accountHash <= -SMALLEST_REAL;
     }
 
     public static String getHashed(Client client) {
