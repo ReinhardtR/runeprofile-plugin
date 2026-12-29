@@ -41,6 +41,10 @@ import java.util.concurrent.atomic.AtomicReference;
 )
 public class RuneProfilePlugin extends Plugin {
     public static final String CONFIG_GROUP = "runeprofile";
+    // For what the plugin remembers. Not the settings' group: saving there tells
+    // everything that follows the settings that they changed, which among others
+    // restarts the sync timer
+    public static final String DATA_CONFIG_GROUP = CONFIG_GROUP + "-data";
 
     @Inject
     private Client client;
@@ -339,7 +343,7 @@ public class RuneProfilePlugin extends Plugin {
                     }
 
                     PlayerData data = sentData.get();
-                    if (diagnosticsLog.isEnabled() && data != null) {
+                    if (diagnosticsLog.isEnabled()) {
                         diagnosticsLog.write("SYNC", "ok (" + eventSource + ") after "
                                 + (System.currentTimeMillis() - startedAt) + "ms items=" + data.getItems().size()
                                 + " deltas=" + data.getItemDeltas().size()
@@ -347,7 +351,7 @@ public class RuneProfilePlugin extends Plugin {
                     }
 
                     autoSyncScheduler.onSyncFinished(true);
-                    eventBus.post(new ProfileUpdated());
+                    eventBus.post(new ProfileUpdated(data.getId(), data.getUsername()));
 
                     runSkippedSync();
                 });
