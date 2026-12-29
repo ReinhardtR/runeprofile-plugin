@@ -140,7 +140,9 @@ items a log read replaced meanwhile, and none after an account switch.
 When a sync was sent but its answer never came, or an error came from something
 other than the API itself, the server may have applied it.
 Counts are sent again, which is harmless. Increases are not: a duplicate missing
-until the next full log read is better than one counted twice.
+until the next full log read is better than one counted twice. For the same
+reason OkHttp may not send a sync again by itself, which it otherwise does when
+the connection breaks before the answer.
 
 ### When it syncs — `AutoSyncScheduler`
 

@@ -11,6 +11,7 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.RuneLiteProperties;
 import okhttp3.*;
+import okio.BufferedSink;
 
 import javax.annotation.Nullable;
 import javax.inject.Inject;
@@ -102,17 +103,42 @@ public class RuneProfileApiClient {
     }
 
     private CompletableFuture<Response> postHttpRequestAsync(HttpUrl url, String data) {
-        RequestBody body = RequestBody.create(JSON_MEDIA_TYPE, data);
+        return postHttpRequestAsync(url, RequestBody.create(JSON_MEDIA_TYPE, data));
+    }
+
+    private CompletableFuture<Response> postHttpRequestAsync(HttpUrl url, RequestBody body) {
         Request request = buildApiRequest(url, builder -> builder.post(body)).build();
         // Not the data: it has the account id, which proves the profile is yours
         log.debug("Sending json request to = {}", url);
         return executeHttpRequestAsync(okHttpClient, request);
     }
 
-    private CompletableFuture<Response> postHttpRequestAsync(HttpUrl url, MultipartBody data) {
-        Request request = buildApiRequest(url, builder -> builder.post(data)).build();
-        log.debug("Sending form data request to = {}, data = {}", url.toString(), data);
-        return executeHttpRequestAsync(okHttpClient, request);
+    /**
+     * OkHttp sends a request again by itself when the connection breaks before
+     * the answer, unless its body says it can only be sent once.
+     */
+    private static RequestBody sentOnce(RequestBody body) {
+        return new RequestBody() {
+            @Override
+            public MediaType contentType() {
+                return body.contentType();
+            }
+
+            @Override
+            public long contentLength() throws IOException {
+                return body.contentLength();
+            }
+
+            @Override
+            public void writeTo(@NonNull BufferedSink sink) throws IOException {
+                body.writeTo(sink);
+            }
+
+            @Override
+            public boolean isOneShot() {
+                return true;
+            }
+        };
     }
 
     private CompletableFuture<Response> getHttpRequestAsync(HttpUrl url) {
@@ -197,7 +223,8 @@ public class RuneProfileApiClient {
         JsonObject payload = gson.toJsonTree(data).getAsJsonObject();
         payload.addProperty("eventSource", eventSource);
 
-        return postHttpRequestAsync(url, gson.toJson(payload))
+        // The increases in it would be added twice
+        return postHttpRequestAsync(url, sentOnce(RequestBody.create(JSON_MEDIA_TYPE, gson.toJson(payload))))
                 .thenApply((response) -> handleResponse(response, UpdateProfileResult.class));
     }
 
