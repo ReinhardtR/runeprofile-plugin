@@ -17,7 +17,7 @@ public class PlayerState {
         }
 
         long accountHash = client.getAccountHash();
-        if (accountHash == -1) {
+        if (!AccountHash.isAccount(accountHash)) {
             log.debug("Invalid account hash: {}", accountHash);
             return false;
         }
