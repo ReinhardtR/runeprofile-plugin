@@ -12,7 +12,7 @@ public class AccountHash {
      * -1 is not logged in. 0 is what a private server gives all its players,
      * who would then share one profile.
      */
-    static boolean isAccount(long accountHash) {
+    public static boolean isAccount(long accountHash) {
         return accountHash != -1 && accountHash != 0;
     }
 

@@ -2,6 +2,7 @@ package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
+import com.runeprofile.utils.AccountHash;
 import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.PlayerState;
 import lombok.extern.slf4j.Slf4j;
@@ -155,7 +156,9 @@ public class CollectionLastItemSubscriber {
         }
 
         if (!settled) {
-            if (client.getTickCount() >= loggedInTick + SETTLE_TICKS) {
+            // Without an account nothing found could be credited
+            if (client.getTickCount() >= loggedInTick + SETTLE_TICKS
+                    && AccountHash.isAccount(client.getAccountHash())) {
                 settle();
             }
             return;

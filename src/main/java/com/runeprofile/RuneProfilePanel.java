@@ -7,6 +7,7 @@ import com.runeprofile.utils.Icon;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.events.AccountHashChanged;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.client.config.RuneScapeProfileType;
 import net.runelite.client.eventbus.EventBus;
@@ -90,6 +91,14 @@ public class RuneProfilePanel extends PluginPanel {
     @Subscribe
     public void onGameStateChanged(GameStateChanged event) {
         updateState(event.getGameState());
+    }
+
+    /** Some clients only know the account a moment after the login. */
+    @Subscribe
+    public void onAccountHashChanged(AccountHashChanged event) {
+        if (inSession && panelActive) {
+            layoutPluginPanel.onPanelActivated();
+        }
     }
 
     @Override
