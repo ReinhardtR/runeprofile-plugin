@@ -65,11 +65,16 @@ public class PlayerDataService {
 
     private final LoginLoading loginLoading = new LoginLoading();
 
+    // A sync waiting for a login to finish must not wait on after this
+    private volatile boolean running;
+
     public void startUp() {
+        running = true;
         eventBus.register(this);
     }
 
     public void shutDown() {
+        running = false;
         eventBus.unregister(this);
         // Another account may be playing by the time the plugin is turned on again
         items.clear();
@@ -180,15 +185,15 @@ public class PlayerDataService {
         CompletableFuture<PlayerData> playerDataFuture = new CompletableFuture<>();
         clientThread.invokeLater(() -> {
             boolean isInGame = LoginLoading.isInGame(client.getGameState());
-            if (isInGame && !loginLoading.isDone()) {
+            if (isInGame && running && !loginLoading.isDone()) {
                 return false; // runs again next frame
             }
 
             // The future must always complete: a caller holding the sync lock
             // would otherwise never release it (e.g. logging out mid-build)
             try {
-                if (!isInGame) {
-                    throw new IllegalStateException("Player is not logged in");
+                if (!isInGame || !running) {
+                    throw new IllegalStateException("Player is not logged in, or the plugin was turned off");
                 }
                 playerDataFuture.complete(buildPlayerData());
             } catch (Exception e) {

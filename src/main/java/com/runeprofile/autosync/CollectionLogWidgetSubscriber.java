@@ -7,7 +7,6 @@ import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.PlayerState;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
-import net.runelite.api.GameState;
 import net.runelite.api.MenuAction;
 import net.runelite.api.events.*;
 import net.runelite.api.gameval.InterfaceID;
@@ -96,9 +95,8 @@ public class CollectionLogWidgetSubscriber {
 
     @Subscribe
     public void onGameStateChanged(GameStateChanged gameStateChanged) {
-        GameState gameState = gameStateChanged.getGameState();
         // Loading a new area does not interrupt a read
-        if (gameState != GameState.HOPPING && !LoginLoading.isInGame(gameState)) {
+        if (!LoginLoading.isInGame(gameStateChanged.getGameState())) {
             reset();
         }
     }

@@ -74,9 +74,12 @@ public class LogReadInterruptedTest {
         assertEquals(Collections.singletonMap(WHIP, 7), applied);
     }
 
+    // A hop can lead to a seasonal world, with another log
     @Test
-    public void loggingOutDropsThem() {
-        enter(GameState.LOGIN_SCREEN);
+    public void hoppingDropsThem() {
+        enter(GameState.HOPPING);
+        enter(GameState.LOADING);
+        enter(GameState.LOGGED_IN);
 
         ticks();
         assertEquals(new HashMap<>(), applied);

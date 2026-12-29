@@ -16,6 +16,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.RuneScapeProfileChanged;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -123,6 +124,15 @@ public class CollectionLastItemSubscriber {
         }
         if (gameState != GameState.HOPPING && gameState != GameState.LOADING) {
             reset();
+        }
+    }
+
+    /** A hop to or from a seasonal world: another list, with its own baseline. */
+    @Subscribe
+    public void onRuneScapeProfileChanged(RuneScapeProfileChanged event) {
+        reset();
+        if (LoginLoading.isInGame(client.getGameState())) {
+            loggedInTick = client.getTickCount();
         }
     }
 
@@ -308,7 +318,7 @@ public class CollectionLastItemSubscriber {
         return list;
     }
 
-    private Map<Integer, Integer> loadBaseline() {
+    Map<Integer, Integer> loadBaseline() {
         try {
             String stored = configManager.getRSProfileConfiguration(BASELINE_CONFIG_GROUP, BASELINE_CONFIG_KEY);
             if (stored == null) {
@@ -334,7 +344,7 @@ public class CollectionLastItemSubscriber {
      * Remembered per RuneScape profile so items obtained while the plugin was
      * not running show up as new at the next login.
      */
-    private void storeBaseline(Map<Integer, Integer> list) {
+    void storeBaseline(Map<Integer, Integer> list) {
         if (!config.autosyncProfile() || !PlayerState.isValidPlayerState(client)
                 || configManager.getRSProfileKey() == null) {
             return;

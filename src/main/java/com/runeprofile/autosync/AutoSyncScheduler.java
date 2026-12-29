@@ -99,7 +99,8 @@ public class AutoSyncScheduler {
             if (remainingSyncPause > 0) {
                 log.debug("Resuming sync with {} {} remaining.", remainingSyncPause, PAUSE_TIME_UNIT.toString().toLowerCase());
                 scheduleSyncWithDelay(remainingSyncPause, PAUSE_TIME_UNIT);
-            } else {
+            } else if (autoSyncFuture == null) {
+                // Otherwise a sync was requested while the area loaded
                 resetAutoSyncTimer();
             }
 

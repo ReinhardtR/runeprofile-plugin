@@ -165,7 +165,8 @@ the same tick the item is credited, and caught every new item in four test
 sessions, including ones with no loot event (Rummage Skeleton, barbarian
 spirits). Items obtained while the plugin was not running are found at the next
 login against a per-profile baseline, which is only saved once the new items in
-it were synced.
+it were synced. A seasonal world has its own list and baseline, so the list is
+read afresh after a hop to or from one.
 
 The chat message and popup are no longer read: they carry a name, and names are
 ambiguous (Ancient page, Graceful pieces, Medallion fragment) or arrive with
