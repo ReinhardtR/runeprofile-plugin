@@ -26,12 +26,14 @@ import javax.inject.Singleton;
  * <p>
  * RuneLite's NameableNameChanged is no use here: it is about friends, ignored
  * players and chat members, never the player, and comes in bulk. This only looks
- * at the local player, and starts at most one sync per login or world hop.
+ * at the local player, and starts at most a few syncs per login or world hop.
  */
 @Slf4j
 @Singleton
 public class RsnChangeSubscriber {
     private static final String SYNCED_NAME_KEY = "syncedName";
+    // Changing names twice in a row is common; more than this is something else
+    private static final int MAX_SYNCS = 3;
 
     @Inject
     private EventBus eventBus;
@@ -55,7 +57,7 @@ public class RsnChangeSubscriber {
     private DiagnosticsLog diagnosticsLog;
 
     private String comparedName;
-    private boolean syncStarted;
+    private int syncsStarted;
 
     public void startUp() {
         eventBus.register(this);
@@ -68,7 +70,7 @@ public class RsnChangeSubscriber {
 
     private void reset() {
         comparedName = null;
-        syncStarted = false;
+        syncsStarted = 0;
     }
 
     @Subscribe
@@ -82,7 +84,7 @@ public class RsnChangeSubscriber {
     public void onGameTick(GameTick event) {
         Player player = client.getLocalPlayer();
         String name = player == null ? null : player.getName();
-        if (name == null || syncStarted || name.equals(comparedName)
+        if (name == null || syncsStarted >= MAX_SYNCS || name.equals(comparedName)
                 || !config.autosyncProfile() || !PlayerState.isValidPlayerState(client)) {
             return;
         }
@@ -97,7 +99,7 @@ public class RsnChangeSubscriber {
         if (!syncedName.equals(name)) {
             log.debug("Player name changed since the last sync, scheduling rapid sync");
             diagnosticsLog.write("NAME", "changed from " + syncedName + " to " + name);
-            syncStarted = true;
+            syncsStarted++;
             autoSyncScheduler.startRapidSync("rsn-change");
         }
     }
@@ -110,6 +112,8 @@ public class RsnChangeSubscriber {
                     && event.getAccountId().equals(AccountHash.getHashed(client))
                     && !event.getUsername().equals(loadSyncedName())) {
                 storeSyncedName(event.getUsername());
+                // The name may have changed again, even back, while this was on its way
+                comparedName = null;
             }
         });
     }

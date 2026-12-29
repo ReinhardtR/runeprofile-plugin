@@ -147,7 +147,7 @@ the connection breaks before the answer.
 ### When it syncs — `AutoSyncScheduler`
 
 - A new item syncs about 3 seconds later, and so does a new player name
-  (`RsnChangeSubscriber`), at most once per login or world hop.
+  (`RsnChangeSubscriber`), at most three times per login or world hop.
 - Increases wait for 3 minutes without new ones, at most 10 minutes from the
   first, so a kill streak is one request. Any earlier sync carries them. After a
   failed sync, new items and increases are retried on the same timer, at most

@@ -102,13 +102,40 @@ public class RsnChangeSubscriberTest {
     }
 
     @Test
-    public void aNameThatKeepsChangingSyncsOnce() {
+    public void twoChangesInARowBothSync() {
+        login();
+        name = "Between";
+        ticks();
+        syncSucceeds(MAIN, "Between");
+        name = "New name";
+        ticks();
+        syncSucceeds(MAIN, "New name");
+        ticks();
+        assertEquals(2, syncs);
+        assertEquals("New name", syncedNames.get(MAIN));
+    }
+
+    @Test
+    public void changingBackWhileTheFirstChangeSyncsIsNoticed() {
+        login();
+        name = "Between";
+        ticks();
+        name = "Old name";
+        ticks();
+        syncSucceeds(MAIN, "Between");
+        ticks();
+        assertEquals(2, syncs);
+    }
+
+    @Test
+    public void aNameThatKeepsChangingStopsSyncing() {
         login();
         for (int i = 0; i < 100; i++) {
             name = "Name " + i;
             ticks();
+            syncSucceeds(MAIN, name);
         }
-        assertEquals(1, syncs);
+        assertEquals(3, syncs);
     }
 
     @Test
