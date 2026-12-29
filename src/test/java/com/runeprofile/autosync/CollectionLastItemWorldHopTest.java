@@ -162,7 +162,7 @@ public class CollectionLastItemWorldHopTest {
                 case "getGameState":
                     return gameState;
                 case "getAccountHash":
-                    return 1L;
+                    return 1L << 40;
                 case "getLocalPlayer":
                     return fake(Player.class);
                 case "getName":

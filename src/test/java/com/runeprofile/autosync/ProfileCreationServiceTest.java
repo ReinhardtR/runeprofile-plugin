@@ -57,7 +57,7 @@ public class ProfileCreationServiceTest {
         runScheduled();
         assertEquals(0, checks);
 
-        accountHash = 5;
+        accountHash = 5L << 40;
         runScheduled();
         assertEquals(1, checks);
         assertTrue(scheduled.isEmpty());
@@ -81,7 +81,7 @@ public class ProfileCreationServiceTest {
         accountHash = 0;
         login();
         service.shutDown();
-        accountHash = 5;
+        accountHash = 5L << 40;
         assertTrue(scheduled.isEmpty());
     }
 
