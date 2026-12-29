@@ -16,26 +16,33 @@ import static org.junit.Assert.assertTrue;
 
 public class LootTrackerFallbackSubscriberTest {
     @Test
+    public void pickpocketsComeFromTheLootTrackerWhenTheGamesFeedIsOff() {
+        assertFalse(isCovered(LootRecordType.PICKPOCKET, "Vyre", false));
+        assertTrue(isCovered(LootRecordType.NPC, "Vyre", false));
+        assertTrue(isCovered(LootRecordType.PLAYER, "Vyre", false));
+    }
+
+    @Test
     public void feedSourcesAreCovered() {
-        assertTrue(isCovered(LootRecordType.NPC, "Mithril dragon"));
-        assertTrue(isCovered(LootRecordType.PICKPOCKET, "Master Farmer"));
-        assertTrue(isCovered(LootRecordType.PLAYER, "Someone"));
+        assertTrue(isCovered(LootRecordType.NPC, "Mithril dragon", true));
+        assertTrue(isCovered(LootRecordType.PICKPOCKET, "Master Farmer", true));
+        assertTrue(isCovered(LootRecordType.PLAYER, "Someone", true));
     }
 
     @Test
     public void chestsWeReadAreCovered() {
-        assertTrue(isCovered(LootRecordType.EVENT, "Fractured Archive"));
-        assertTrue(isCovered(LootRecordType.EVENT, "Theatre of Blood"));
-        assertTrue(isCovered(LootRecordType.EVENT, "Clue Scroll (Elite)"));
-        assertTrue(isCovered(LootRecordType.EVENT, "Loot Chest"));
+        assertTrue(isCovered(LootRecordType.EVENT, "Fractured Archive", true));
+        assertTrue(isCovered(LootRecordType.EVENT, "Theatre of Blood", true));
+        assertTrue(isCovered(LootRecordType.EVENT, "Clue Scroll (Elite)", true));
+        assertTrue(isCovered(LootRecordType.EVENT, "Loot Chest", true));
     }
 
     @Test
     public void otherEventsFallBackToTheLootTracker() {
-        assertFalse(isCovered(LootRecordType.EVENT, "Supply crate (Wintertodt)"));
-        assertFalse(isCovered(LootRecordType.EVENT, "Guardians of the Rift"));
-        assertFalse(isCovered(LootRecordType.EVENT, "Doom of Mokhaiotl"));
-        assertFalse(isCovered(LootRecordType.UNKNOWN, "Something new"));
+        assertFalse(isCovered(LootRecordType.EVENT, "Supply crate (Wintertodt)", true));
+        assertFalse(isCovered(LootRecordType.EVENT, "Guardians of the Rift", true));
+        assertFalse(isCovered(LootRecordType.EVENT, "Doom of Mokhaiotl", true));
+        assertFalse(isCovered(LootRecordType.UNKNOWN, "Something new", true));
     }
 
     private static final int SPEAR = 11824;

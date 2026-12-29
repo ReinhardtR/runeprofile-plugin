@@ -51,6 +51,18 @@ public class CollectionLogItemsTest {
         assertFalse(items.isJustListedAsNew(WHIP, NOW + CollectionLogItems.NEW_ITEM_CHEST_WINDOW_MILLIS + 1));
     }
 
+    // The server cuts an increase off at this and drops the rest
+    @Test
+    public void aLargeIncreaseIsSentInParts() {
+        items.addLoot(SHARDS, 1600, false, NOW, TICK);
+
+        assertEquals(map(SHARDS, 1000), sync().deltas);
+        assertTrue(items.hasUnsentChanges());
+        items.onSyncFailed(items.buildPayload(), false);
+        assertEquals(map(SHARDS, 600), sync().deltas);
+        assertFalse(items.hasUnsentChanges());
+    }
+
     @Test
     public void newItemWithoutLootIsSentAsOne() {
         items.creditNewItem(WHIP, true, NOW);

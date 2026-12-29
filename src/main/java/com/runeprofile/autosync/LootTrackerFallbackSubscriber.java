@@ -10,6 +10,7 @@ import net.runelite.api.ItemContainer;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.game.ItemStack;
@@ -92,7 +93,8 @@ public class LootTrackerFallbackSubscriber {
 
     @Subscribe
     public void onLootReceived(LootReceived event) {
-        boolean covered = isCovered(event.getType(), event.getName());
+        boolean feedOn = client.getVarbitValue(VarbitID.OPTION_LOOTTRACKER_DISABLED) != 1;
+        boolean covered = isCovered(event.getType(), event.getName(), feedOn);
         if (diagnosticsLog.isEnabled()) {
             diagnosticsLog.write("LOOT", "runelite " + event.getType() + " \"" + event.getName() + "\" "
                     + (covered ? "(covered elsewhere) " : "(fallback) ")
@@ -174,12 +176,16 @@ public class LootTrackerFallbackSubscriber {
     }
 
     /**
-     * Npc kills and pickpockets arrive through the game's loot feed (the Loot
-     * Tracker reads the same feed for them), and player kills are never ours.
+     * Npc kills and pickpockets arrive through the game's loot feed, and player
+     * kills are never ours. The Loot Tracker reads pickpockets from the
+     * inventory, so it still has those when the feed is turned off in-game.
      */
-    static boolean isCovered(LootRecordType type, String name) {
-        if (type == LootRecordType.NPC || type == LootRecordType.PICKPOCKET || type == LootRecordType.PLAYER) {
+    static boolean isCovered(LootRecordType type, String name, boolean feedOn) {
+        if (type == LootRecordType.NPC || type == LootRecordType.PLAYER) {
             return true;
+        }
+        if (type == LootRecordType.PICKPOCKET) {
+            return feedOn;
         }
         return name != null && (COVERED_EVENTS.contains(name) || name.startsWith(CLUE_EVENT_PREFIX));
     }

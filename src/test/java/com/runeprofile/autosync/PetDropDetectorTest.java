@@ -51,6 +51,23 @@ public class PetDropDetectorTest {
     }
 
     @Test
+    public void aPetInTheBackpackNamesItself() {
+        detector.onPetLooted(VORKI);
+        detector.onGameMessage(BACKPACK, PETS);
+
+        PetDropDetector.PetDrop drop = detector.onTick();
+        assertEquals(VORKI, drop.itemId);
+        assertFalse(drop.duplicate);
+        assertNull(waitForDrop());
+    }
+
+    @Test
+    public void aPetInTheBackpackWithoutTheMessageIsNotADrop() {
+        detector.onPetLooted(VORKI);
+        assertNull(waitForDrop());
+    }
+
+    @Test
     public void theNameMayComeFirst() {
         detector.onGameMessage("Untradeable drop: Vorki", PETS);
         assertNull(detector.onTick());

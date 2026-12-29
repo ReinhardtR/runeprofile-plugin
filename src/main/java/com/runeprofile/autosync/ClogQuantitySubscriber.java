@@ -78,7 +78,7 @@ public class ClogQuantitySubscriber {
         boolean recorded = false;
         for (ItemStack itemStack : event.getItems()) {
             Integer itemId = unnotedItemId(itemStack.getId());
-            if (itemId == null || !collectionLogItemIds.contains(itemId)) {
+            if (itemId == null || !collectionLogItemIds.contains(itemId) || PetDropSubscriber.isPet(manifest, itemId)) {
                 continue;
             }
 

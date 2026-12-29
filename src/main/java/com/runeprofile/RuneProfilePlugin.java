@@ -148,6 +148,8 @@ public class RuneProfilePlugin extends Plugin {
     // request would have carried is sent right after instead of waiting for the
     // next scheduled sync.
     private final AtomicBoolean syncRequestedWhileRunning = new AtomicBoolean(false);
+    // The event source of a manual sync among those, so the player gets an answer
+    private final AtomicReference<String> manualSyncRequestedWhileRunning = new AtomicReference<>();
 
     @Provides
     RuneProfileConfig provideConfig(ConfigManager configManager) {
@@ -242,12 +244,16 @@ public class RuneProfilePlugin extends Plugin {
         if (!syncInProgress.compareAndSet(false, true)) {
             // Whatever this sync would have carried is still pending, so ask for
             // a follow-up rather than dropping it
-            syncRequestedWhileRunning.set(true);
+            if (isAutoSync) {
+                syncRequestedWhileRunning.set(true);
+            } else {
+                manualSyncRequestedWhileRunning.set(eventSource);
+            }
             log.debug("Sync already in progress, skipping {}", eventSource);
 
             if (!isAutoSync) {
                 clientThread.invokeLater(() -> {
-                    client.addChatMessage(ChatMessageType.CONSOLE, "RuneProfile", "A profile sync is already in progress.", "RuneProfile");
+                    client.addChatMessage(ChatMessageType.CONSOLE, "RuneProfile", "Another update is still running, yours starts right after it.", "RuneProfile");
                 });
             }
 
@@ -341,6 +347,12 @@ public class RuneProfilePlugin extends Plugin {
     }
 
     private void runSkippedSync(boolean requested) {
+        String manualSource = manualSyncRequestedWhileRunning.getAndSet(null);
+        if (manualSource != null) {
+            // Carries whatever a skipped automatic sync would have
+            scheduledExecutorService.execute(() -> updateProfileAsync(false, manualSource));
+            return;
+        }
         if (requested && autoSyncScheduler.isEnabled()) {
             log.debug("Running the sync that was skipped while another was in progress");
             autoSyncScheduler.startRapidSync("skipped-sync-follow-up");

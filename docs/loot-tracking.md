@@ -70,8 +70,9 @@ Everything the two above do not cover: Wintertodt, Tempoross, Guardians of the
 Rift, Herbiboar, caskets, seed packs and so on. These only exist as the Loot
 Tracker's chat and inventory rules, as in earlier versions, and need that plugin
 enabled. Skipped, because another producer has them: npc kills and pickpockets
-(the Loot Tracker reads the same server feed), player kills, the chests in 2 by
-their Loot Tracker event names, and wilderness loot keys.
+(from the game's feed), player kills, the chests in 2 by their Loot Tracker event
+names, and wilderness loot keys. The Loot Tracker reads pickpockets from the
+inventory, so those are taken from it when the feed is turned off in-game.
 
 Inventory diffing can misattribute: anything that lands in the inventory in the
 same tick counts as loot. A gear swap was seen doing this while searching bird
@@ -147,7 +148,8 @@ until the next full log read is better than one counted twice.
   first, so a kill streak is one request. Any earlier sync carries them. After a
   failed sync, new items and increases are retried on the same timer, at most
   twice in a row; after that they wait for the next sync of any kind. What a
-  successful sync left behind goes on the same timer.
+  successful sync left behind goes on the same timer, such as the part of an
+  increase above 1,000, the most the server applies to one item per sync.
 - Increases survive a logout and are sent after the next login. They are dropped
   when the client switches to another account, and lost when the client or plugin
   is closed before they were sent. The next full log read corrects those counts.
@@ -178,15 +180,17 @@ not remembered, so the rest arriving later does not look new.
 
 ## Duplicate pets — `PetDropSubscriber`
 
-Pets have never been seen in a loot source, and a duplicate is not announced by
+Pets have never been seen in the game's loot feed, and a duplicate is not announced by
 the log. The game only prints "You have a funny feeling like you would have been
 followed...", without saying which pet, so `PetDropDetector` waits up to five
 ticks for something that names it, the way Dink does:
 
-1. "Untradeable drop: X", which needs the game setting **Untradeable loot
+1. the pet itself in loot from the Loot Tracker, as when it lands in the backpack
+   because another pet is out. Loot counts leave pets out, or it would count twice;
+2. "Untradeable drop: X", which needs the game setting **Untradeable loot
    notifications**, or the log's own new item message;
-2. the clan broadcast, if it carries the player's own name;
-3. failing both, the boss whose loot came within a tick of the message, if only
+3. the clan broadcast, if it carries the player's own name;
+4. failing those, the boss whose loot came within a tick of the message, if only
    one pet fits. Skilling and raid pets have no such fallback.
 
 The pet is then an increase of 1 and syncs after about 3 seconds. The server

@@ -32,6 +32,9 @@ class CollectionLogItems {
     static final long NEW_ITEM_LOOT_WINDOW_MILLIS = 10 * 1000;
     static final long NEW_ITEM_CHEST_WINDOW_MILLIS = 30 * 60 * 1000;
 
+    /** The server applies no more of an increase than this per sync. */
+    static final int MAX_INCREASE_PER_SYNC = 1000;
+
     private static final class AwaitingLoot {
         final long creditedAt;
         // What the new item was put in a payload with; 0 until then
@@ -248,7 +251,10 @@ class CollectionLogItems {
         items.putAll(newItemsSent);
 
         deltas.keySet().removeAll(newItemsSent.keySet());
-        deltas.keySet().removeAll(increases.keySet());
+        increases.replaceAll((itemId, quantity) -> Math.min(quantity, MAX_INCREASE_PER_SYNC));
+        // What is left of a larger one goes with the next sync
+        increases.forEach((itemId, sent) ->
+                deltas.computeIfPresent(itemId, (id, quantity) -> quantity > sent ? quantity - sent : null));
         transmittedSinceDrain.clear();
         clearedSinceDrain = false;
         return new Payload(items, increases);

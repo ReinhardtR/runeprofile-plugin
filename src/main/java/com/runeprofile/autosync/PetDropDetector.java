@@ -88,6 +88,12 @@ class PetDropDetector {
         }
     }
 
+    /** The pet itself was seen, as when it lands in the backpack. */
+    void onPetLooted(int itemId) {
+        namedPet = itemId;
+        ticksSinceNamed = 0;
+    }
+
     /** @return the drop once it is clear which pet it is, or that nothing will tell */
     @Nullable
     PetDrop onTick() {

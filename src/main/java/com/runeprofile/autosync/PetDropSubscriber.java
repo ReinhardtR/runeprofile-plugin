@@ -14,8 +14,10 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.game.ItemStack;
 import net.runelite.client.util.Text;
 
+import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.Collections;
@@ -101,6 +103,12 @@ public class PetDropSubscriber {
 
     @Subscribe
     public void onServerLootReceived(ServerLootReceived event) {
+        for (ItemStack item : event.getItems()) {
+            if (isPet(manifestService.getManifest(), item.getId())) {
+                detector.onPetLooted(item.getId());
+            }
+        }
+
         if (event.getSourceType() != ServerLootReceived.SourceType.NPC) {
             return;
         }
@@ -141,6 +149,12 @@ public class PetDropSubscriber {
         if (increase > 0) {
             autoSyncScheduler.startRapidSync("pet-drop");
         }
+    }
+
+    /** Pets are counted here only, so loot that contains one must leave it out. */
+    static boolean isPet(@Nullable Manifest manifest, int itemId) {
+        return manifest != null && manifest.getPets() != null
+                && manifest.getPets().stream().anyMatch(pet -> pet.getItemId() == itemId);
     }
 
     private List<Manifest.Pet> getPets() {
