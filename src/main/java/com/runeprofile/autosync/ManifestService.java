@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Keeps a cached copy of the backend manifest. The manifest drives several
- * features (command suggestions, quest ids, combat achievement varps and the
+ * features (command suggestions, quest ids, tracked client variables and the
  * special valuable-drop overrides), so it is refreshed for the lifetime of the
  * plugin regardless of individual feature toggles.
  * <p>
@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
  * full hourly period.
  * <p>
  * Backoff is deliberately asymmetric. Until a manifest has been cached the
- * plugin is degraded - combat achievements and valuable-drop overrides are
+ * plugin is degraded - tracked client variables and valuable-drop overrides are
  * skipped entirely, and quests fall back to RuneLite's Quest enum - so retries
  * start after a couple of seconds and never stretch beyond a few minutes. Once
  * a copy is cached the data is merely stale rather than missing, so retries

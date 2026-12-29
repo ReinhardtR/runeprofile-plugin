@@ -2,6 +2,7 @@ package com.runeprofile;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.runeprofile.data.*;
 import com.runeprofile.data.activities.ActivitiesResponse;
 import com.runeprofile.data.activities.ActivityRecord;
@@ -10,10 +11,16 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.RuneLiteProperties;
 import okhttp3.*;
+import okio.BufferedSink;
 
 import javax.annotation.Nullable;
 import javax.inject.Inject;
+import javax.net.ssl.SSLHandshakeException;
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -96,17 +103,42 @@ public class RuneProfileApiClient {
     }
 
     private CompletableFuture<Response> postHttpRequestAsync(HttpUrl url, String data) {
-        RequestBody body = RequestBody.create(JSON_MEDIA_TYPE, data);
+        return postHttpRequestAsync(url, RequestBody.create(JSON_MEDIA_TYPE, data));
+    }
+
+    private CompletableFuture<Response> postHttpRequestAsync(HttpUrl url, RequestBody body) {
         Request request = buildApiRequest(url, builder -> builder.post(body)).build();
         // Not the data: it has the account id, which proves the profile is yours
         log.debug("Sending json request to = {}", url);
         return executeHttpRequestAsync(okHttpClient, request);
     }
 
-    private CompletableFuture<Response> postHttpRequestAsync(HttpUrl url, MultipartBody data) {
-        Request request = buildApiRequest(url, builder -> builder.post(data)).build();
-        log.debug("Sending form data request to = {}, data = {}", url.toString(), data);
-        return executeHttpRequestAsync(okHttpClient, request);
+    /**
+     * OkHttp sends a request again by itself when the connection breaks before
+     * the answer, unless its body says it can only be sent once.
+     */
+    private static RequestBody sentOnce(RequestBody body) {
+        return new RequestBody() {
+            @Override
+            public MediaType contentType() {
+                return body.contentType();
+            }
+
+            @Override
+            public long contentLength() throws IOException {
+                return body.contentLength();
+            }
+
+            @Override
+            public void writeTo(@NonNull BufferedSink sink) throws IOException {
+                body.writeTo(sink);
+            }
+
+            @Override
+            public boolean isOneShot() {
+                return true;
+            }
+        };
     }
 
     private CompletableFuture<Response> getHttpRequestAsync(HttpUrl url) {
@@ -158,13 +190,41 @@ public class RuneProfileApiClient {
         }
     }
 
+    /**
+     * Whether a failed request may still have been carried out: it was sent, but
+     * the answer never came or could not be read, or something between us and
+     * the API gave an error in its place. The API's own errors have a code.
+     */
+    public static boolean mayHaveArrived(@Nullable Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof RuneProfileApiException) {
+                RuneProfileApiException answer = (RuneProfileApiException) cause;
+                return answer.getStatusCode() == -1 || (answer.getStatusCode() >= 500 && answer.getCode() == null);
+            }
+            if (cause instanceof JsonParseException) {
+                return true;
+            }
+            if (cause instanceof IOException) {
+                String message = String.valueOf(cause.getMessage()).toLowerCase();
+                boolean neverConnected = cause instanceof ConnectException
+                        || cause instanceof NoRouteToHostException
+                        || cause instanceof UnknownHostException
+                        || cause instanceof SSLHandshakeException
+                        || (cause instanceof SocketTimeoutException && message.contains("connect"));
+                return !neverConnected;
+            }
+        }
+        return false;
+    }
+
     public CompletableFuture<UpdateProfileResult> updateProfileAsync(PlayerData data, String eventSource) {
         HttpUrl url = buildApiUrl("profiles");
 
         JsonObject payload = gson.toJsonTree(data).getAsJsonObject();
         payload.addProperty("eventSource", eventSource);
 
-        return postHttpRequestAsync(url, gson.toJson(payload))
+        // The increases in it would be added twice
+        return postHttpRequestAsync(url, sentOnce(RequestBody.create(JSON_MEDIA_TYPE, gson.toJson(payload))))
                 .thenApply((response) -> handleResponse(response, UpdateProfileResult.class));
     }
 

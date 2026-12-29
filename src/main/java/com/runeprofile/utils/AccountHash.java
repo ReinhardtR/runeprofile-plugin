@@ -8,10 +8,18 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 
 public class AccountHash {
+    /**
+     * -1 is not logged in. 0 is what a private server gives all its players,
+     * who would then share one profile.
+     */
+    public static boolean isAccount(long accountHash) {
+        return accountHash != -1 && accountHash != 0;
+    }
+
     public static String getHashed(Client client) {
         long accountHashLong = client.getAccountHash();
 
-        if (accountHashLong == -1) {
+        if (!isAccount(accountHashLong)) {
             return null;
         }
 

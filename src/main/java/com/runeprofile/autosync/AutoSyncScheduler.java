@@ -14,7 +14,6 @@ import javax.inject.Singleton;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Singleton
@@ -31,14 +30,24 @@ public class AutoSyncScheduler {
     @Inject
     private RuneProfileConfig config;
 
+    @Inject
+    private PlayerDataService playerDataService;
+
     // A reference to the pending auto-sync task
     private ScheduledFuture<?> autoSyncFuture;
 
-    // Prevent multiple sync executions from overlapping
-    private final AtomicBoolean isSyncing = new AtomicBoolean(false);
+    // The sync that sends quantity increases from loot, see DeltaSyncTiming.
+    // Separate from the cycle above so a kill streak cannot keep pushing back
+    // the hourly sync, and the hourly sync cannot hold back increases.
+    private ScheduledFuture<?> deltaSyncFuture;
+    private long deltaBatchStartedAt = -1;
+    // Failed syncs since the last success; what they carried is retried a
+    // couple of times, then waits for the next sync of any kind
+    private int failedSyncsInARow;
+    private static final int MAX_DELTA_RETRIES = 2;
 
     // Store remaining time when paused on logout (in milliseconds)
-    private static final TimeUnit PAUSE_TIME_UNIT = TimeUnit.SECONDS;
+    private static final TimeUnit PAUSE_TIME_UNIT = TimeUnit.MILLISECONDS;
     private long remainingSyncPause = 0;
 
     private static final int RAPID_SYNC_SECONDS = 3;
@@ -60,6 +69,7 @@ public class AutoSyncScheduler {
         log.debug("Auto sync scheduler shutting down...");
         eventBus.unregister(this);
         cancelScheduledSync();
+        cancelDeltaSync();
     }
 
     @Subscribe
@@ -70,6 +80,7 @@ public class AutoSyncScheduler {
             resetAutoSyncTimer();
         } else {
             cancelScheduledSync();
+            cancelDeltaSync();
         }
     }
 
@@ -88,9 +99,69 @@ public class AutoSyncScheduler {
             if (remainingSyncPause > 0) {
                 log.debug("Resuming sync with {} {} remaining.", remainingSyncPause, PAUSE_TIME_UNIT.toString().toLowerCase());
                 scheduleSyncWithDelay(remainingSyncPause, PAUSE_TIME_UNIT);
-            } else {
+            } else if (autoSyncFuture == null) {
+                // Otherwise a sync was requested while the area loaded
                 resetAutoSyncTimer();
             }
+
+            // Items and increases kept from before a logout or a failed sync
+            sendUnsentChanges();
+        }
+    }
+
+    /**
+     * Called when a quantity increase from loot is recorded. Every sync carries
+     * pending increases, so this only matters when nothing else syncs first.
+     */
+    public synchronized void scheduleDeltaSync() {
+        if (!isEnabled()) {
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        if (deltaSyncFuture == null) {
+            deltaBatchStartedAt = now;
+        } else {
+            deltaSyncFuture.cancel(false);
+        }
+
+        long delay = Math.max(0, DeltaSyncTiming.dueAt(deltaBatchStartedAt, now) - now);
+        deltaSyncFuture = scheduledExecutorService.schedule(this::syncDeltas, delay, TimeUnit.MILLISECONDS);
+    }
+
+    public synchronized void onSyncFinished(boolean succeeded) {
+        if (succeeded) {
+            failedSyncsInARow = 0;
+        } else {
+            failedSyncsInARow++;
+        }
+        // Also after a success: a sync that carries a log read leaves increases
+        // on those items for the next one
+        sendUnsentChanges();
+    }
+
+    private synchronized void sendUnsentChanges() {
+        if (deltaSyncFuture == null && failedSyncsInARow <= MAX_DELTA_RETRIES
+                && playerDataService.hasUnsentChanges()) {
+            scheduleDeltaSync();
+        }
+    }
+
+    private void syncDeltas() {
+        synchronized (this) {
+            deltaSyncFuture = null;
+        }
+
+        // Another sync may have carried them already
+        if (playerDataService.hasUnsentChanges()) {
+            performSync("loot-deltas");
+        }
+    }
+
+    private synchronized void cancelDeltaSync() {
+        if (deltaSyncFuture != null) {
+            deltaSyncFuture.cancel(false);
+            deltaSyncFuture = null;
         }
     }
 
@@ -158,19 +229,18 @@ public class AutoSyncScheduler {
     }
 
     /**
-     * Performs the actual sync, ensuring only one sync runs at a time.
+     * Starts a sync. Overlapping syncs are rejected by the plugin itself, which
+     * is the only place that sees every entry point.
+     * <p>
+     * Nothing may escape: this runs inside the scheduled task that also queues
+     * the next sync, so an exception here would end the cycle for the session.
      */
     private void performSync(String eventSource) {
-        if (!isSyncing.compareAndSet(false, true)) {
-            log.debug("Sync already in progress, skipping...");
-            return;
-        }
-
         log.debug("Syncing profile...");
         try {
             plugin.updateProfileAsync(true, eventSource);
-        } finally {
-            isSyncing.set(false);
+        } catch (Exception e) {
+            log.debug("Sync did not start ({}): {}", eventSource, e.getMessage());
         }
     }
 }

@@ -27,7 +27,7 @@ dependencies {
 }
 
 group = 'com.runeprofile'
-version = '2.14.0'
+version = '2.15.0'
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release.set(11)
@@ -48,6 +48,9 @@ tasks.register('runClient', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.runeprofile.RuneProfilePluginTest'
     enableAssertions = true
+
+    // Classes run from a directory here, so there is no jar manifest to read
+    systemProperty 'runeprofile.version', project.version
 
     if (project.hasProperty('localApi')) {
         systemProperty 'runeprofile.localApi', 'true'

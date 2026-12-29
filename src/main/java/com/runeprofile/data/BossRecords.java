@@ -13,7 +13,11 @@ public class BossRecords {
     // Chat Commands boss key -> personal best in seconds
     private Map<String, Double> personalBests = new HashMap<>();
 
+    // The server reads kill counts from these too, see PlayerData
+    private Map<Integer, Integer> varps = new HashMap<>();
+    private Map<Integer, Integer> varbits = new HashMap<>();
+
     public boolean isEmpty() {
-        return killCounts.isEmpty() && personalBests.isEmpty();
+        return killCounts.isEmpty() && personalBests.isEmpty() && varps.isEmpty() && varbits.isEmpty();
     }
 }

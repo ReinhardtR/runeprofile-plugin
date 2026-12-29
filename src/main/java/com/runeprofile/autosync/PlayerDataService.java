@@ -6,9 +6,13 @@ import com.runeprofile.data.*;
 import com.runeprofile.events.ProfileDeleted;
 import com.runeprofile.modelexporter.GlbExporter;
 import com.runeprofile.utils.AccountHash;
+import com.runeprofile.utils.DiagnosticsLog;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
-import net.runelite.api.clan.*;
+import net.runelite.api.clan.ClanID;
+import net.runelite.api.clan.ClanSettings;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.EventBus;
@@ -20,14 +24,17 @@ import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Singleton
 public class PlayerDataService {
+    // The game's clan tab shows "No current clan" for these when it has no clan data.
+    // For other values it is connecting, fetching data or unavailable.
+    private static final Set<Integer> NO_CLAN_STATUSES = Set.of(1, 3);
+
     @Inject
     private EventBus eventBus;
 
@@ -49,58 +56,119 @@ public class PlayerDataService {
     @Inject
     private BossRecordsService bossRecordsService;
 
-    // Clog items are not available through the client API, so we store them manually on clog open or item collection.
-    // See: CollectionLogWidgetSubscriber and CollectionNotificationSubscriber
-    // written on the client thread, cleared from HTTP threads
-    private final Map<Integer, Integer> clogItems = new ConcurrentHashMap<>();
+    @Inject
+    private DiagnosticsLog diagnosticsLog;
 
-    // items sent by this session's syncs
-    private final Map<Integer, Integer> syncedItems = new ConcurrentHashMap<>();
+    // Clog items are not available through the client API, so they are kept as
+    // the player sees them: transmits, new items and loot.
+    private final CollectionLogItems items = new CollectionLogItems();
+
+    private final LoginLoading loginLoading = new LoginLoading();
+
+    // A sync waiting for a login to finish must not wait on after this
+    private volatile boolean running;
 
     public void startUp() {
+        running = true;
         eventBus.register(this);
     }
 
     public void shutDown() {
+        running = false;
         eventBus.unregister(this);
+        // Another account may be playing by the time the plugin is turned on again
+        items.clear();
+        loginLoading.reset();
     }
 
-    public void reset() {
-        clearItems();
+    @Subscribe
+    public void onGameStateChanged(GameStateChanged event) {
+        loginLoading.onGameState(event.getGameState());
+    }
+
+    @Subscribe
+    public void onGameTick(GameTick event) {
+        loginLoading.onGameTick();
     }
 
     @Subscribe
     public void onRuneScapeProfileChanged(RuneScapeProfileChanged event) {
         log.debug("RuneScape Profile changed to {}, resetting player data service", event.getNewProfile());
-        reset();
-        syncedItems.clear();
+        items.clear();
     }
 
     @Subscribe
     public void onProfileDeleted(ProfileDeleted event) {
-        syncedItems.clear();
+        items.clearSynced();
     }
 
-    public void storeItem(int itemId, int quantity) {
-        if (quantity <= 0) return;
-        clogItems.put(itemId, quantity);
+    /** See {@link CollectionLogItems#onItemRead}. */
+    public void onCollectionLogItemRead(int itemId, int quantity) {
+        items.onItemRead(itemId, quantity, client.getTickCount());
+    }
+
+    /** See {@link CollectionLogItems#onReadAborted}. */
+    public void onCollectionLogReadAborted() {
+        items.onReadAborted();
+    }
+
+    /** A full transmit finished with these quantities. */
+    public void onCollectionLogTransmitted(Map<Integer, Integer> transmitted) {
+        items.onTransmitted(transmitted);
+    }
+
+    /** See {@link CollectionLogItems#creditNewItem}. */
+    public void storeNewItem(int itemId, boolean lootMayFollow) {
+        items.creditNewItem(itemId, lootMayFollow, System.currentTimeMillis());
+    }
+
+    /** See {@link CollectionLogItems#addLoot}. */
+    public int addLoot(int itemId, int quantity, boolean fromChest) {
+        return items.addLoot(itemId, quantity, fromChest, System.currentTimeMillis(), client.getTickCount());
+    }
+
+    /** See {@link CollectionLogItems#isJustListedAsNew}. */
+    public boolean isJustListedAsNew(int itemId) {
+        return items.isJustListedAsNew(itemId, System.currentTimeMillis());
+    }
+
+    /** See {@link CollectionLogItems#hasUnsentChanges}. */
+    public boolean hasUnsentChanges() {
+        return items.hasUnsentChanges();
+    }
+
+    public boolean hasUnsentNewItems() {
+        return items.hasUnsentNewItems();
     }
 
     public boolean hasUnsyncedItems() {
-        for (Map.Entry<Integer, Integer> item : clogItems.entrySet()) {
-            if (!item.getValue().equals(syncedItems.get(item.getKey()))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public void markItemsSynced(Map<Integer, Integer> items) {
-        syncedItems.putAll(items);
+        return items.hasUnsyncedItems();
     }
 
     public void clearItems() {
-        clogItems.clear();
+        items.clearTransmitted();
+    }
+
+    public Map<Integer, Integer> getPendingItemDeltas() {
+        return items.pendingDeltas();
+    }
+
+    /** Diagnostics: what this session expects the log to hold. */
+    public Map<Integer, Integer> getExpectedItems() {
+        return items.expected();
+    }
+
+    public void onSyncSucceeded(@Nullable PlayerData sentData) {
+        if (sentData != null) {
+            items.onSyncSucceeded(new CollectionLogItems.Payload(sentData.getItems(), sentData.getItemDeltas()));
+        }
+    }
+
+    /** See {@link CollectionLogItems#onSyncFailed}. */
+    public void onSyncFailed(@Nullable PlayerData sentData, boolean mayHaveArrived) {
+        if (sentData != null) {
+            items.onSyncFailed(new CollectionLogItems.Payload(sentData.getItems(), sentData.getItemDeltas()), mayHaveArrived);
+        }
     }
 
     public CompletableFuture<String> getAccountIdAsync() {
@@ -112,39 +180,73 @@ public class PlayerDataService {
         return accountIdFuture;
     }
 
+    /** Right after a login or world hop, waits until the game has sent the player's data. */
     public CompletableFuture<PlayerData> getPlayerDataAsync() {
         CompletableFuture<PlayerData> playerDataFuture = new CompletableFuture<>();
         clientThread.invokeLater(() -> {
-            Manifest manifest = manifestService.getManifest();
-            PlayerData playerData = new PlayerData();
+            boolean isInGame = LoginLoading.isInGame(client.getGameState());
+            if (isInGame && running && !loginLoading.isDone()) {
+                return false; // runs again next frame
+            }
 
-            Player player = client.getLocalPlayer();
-
-            playerData.setId(AccountHash.getHashed(client));
-            playerData.setUsername(player.getName());
-            playerData.setAccountType(client.getVarbitValue(VarbitID.IRONMAN));
-            playerData.setClan(getPlayerClanData(player));
-            playerData.setGroupName(getPlayerGroupName());
-            playerData.setGimGroupSize(client.getVarbitValue(VarbitID.GIM_GROUPSIZE));
-            playerData.setHardcoreMain(client.getVarbitValue(VarbitID.HC_MAIN));
-
-            collectSkills(playerData);
-            collectQuests(playerData, manifest);
-            collectCombatAchievementVarps(playerData, manifest);
-            collectAchievementDiaryTiers(playerData);
-
-            BossRecords bossRecords = bossRecordsService.collect();
-            playerData.setKillCounts(bossRecords.getKillCounts());
-            playerData.setPersonalBests(bossRecords.getPersonalBests());
-
-            // Unlike the rest, clog items are accumulated as the player sees them
-            // rather than read from the client here.
-            playerData.setItems(new HashMap<>(clogItems));
-
-            log.debug("Player Data: {}", playerData);
-            playerDataFuture.complete(playerData);
+            // The future must always complete: a caller holding the sync lock
+            // would otherwise never release it (e.g. logging out mid-build)
+            try {
+                if (!isInGame || !running) {
+                    throw new IllegalStateException("Player is not logged in, or the plugin was turned off");
+                }
+                playerDataFuture.complete(buildPlayerData());
+            } catch (Exception e) {
+                playerDataFuture.completeExceptionally(e);
+            }
+            return true;
         });
         return playerDataFuture;
+    }
+
+    private PlayerData buildPlayerData() {
+        Manifest manifest = manifestService.getManifest();
+        PlayerData playerData = new PlayerData();
+
+        Player player = client.getLocalPlayer();
+
+        playerData.setId(AccountHash.getHashed(client));
+        playerData.setUsername(player.getName());
+        playerData.setAccountType(client.getVarbitValue(VarbitID.IRONMAN));
+        playerData.setClan(getPlayerClanData(player));
+        playerData.setGroupName(getPlayerGroupName());
+        playerData.setGimGroupSize(client.getVarbitValue(VarbitID.GIM_GROUPSIZE));
+        playerData.setHardcoreMain(client.getVarbitValue(VarbitID.HC_MAIN));
+
+        collectSkills(playerData);
+        collectQuests(playerData, manifest);
+
+        ClientVariables variables = ClientVariables.read(client, manifest);
+        playerData.setVarps(variables.getVarps());
+        playerData.setVarbits(variables.getVarbits());
+
+        BossRecords bossRecords = bossRecordsService.collect();
+        playerData.setKillCounts(bossRecords.getKillCounts());
+        playerData.setPersonalBests(bossRecords.getPersonalBests());
+
+        // Unlike the rest, clog items are accumulated as the player sees them
+        // rather than read from the client here.
+        collectItems(playerData);
+
+        log.debug("Player Data: {}", playerData);
+        return playerData;
+    }
+
+    private void collectItems(PlayerData playerData) {
+        CollectionLogItems.Payload payload = items.buildPayload();
+        playerData.setItems(payload.items);
+        playerData.setItemDeltas(payload.deltas);
+
+        if (diagnosticsLog.isEnabled()) {
+            diagnosticsLog.write("PAYLOAD", "items=" + payload.items.size()
+                    + (payload.items.size() <= 40 ? " " + payload.items : "")
+                    + " deltas=" + payload.deltas);
+        }
     }
 
     private void collectSkills(PlayerData playerData) {
@@ -181,42 +283,17 @@ public class PlayerDataService {
         return 1;
     }
 
-    /** No-op without a manifest: the varps to read are only known from it. */
-    private void collectCombatAchievementVarps(PlayerData playerData, @Nullable Manifest manifest) {
-        if (manifest == null) return;
-
-        for (int varpId : manifest.getCombatAchievementVarps()) {
-            playerData.getCombatAchievementVarps().put(varpId, client.getVarpValue(varpId));
-        }
-    }
-
-    private void collectAchievementDiaryTiers(PlayerData playerData) {
-        for (AchievementDiary diary : AchievementDiary.values()) {
-            int areaId = diary.getId();
-            int[] completedCounts = diary.getTiersCompletedCount(client);
-            for (int tierIndex = 0; tierIndex < completedCounts.length; tierIndex++) {
-                playerData.getAchievementDiaryTiers()
-                        .add(new AchievementDiaryTierData(areaId, tierIndex, completedCounts[tierIndex]));
-            }
-        }
-    }
-
+    // Null means "unknown", which leaves the clan on the profile as it is.
     public @Nullable PlayerClanData getPlayerClanData(Player player) {
-        if (!config.includeClanData()) return new PlayerClanData("", -1, -1, "");
+        if (!config.includeClanData()) return PlayerClanData.NONE;
 
         ClanSettings clanSettings = client.getClanSettings();
-        if (clanSettings == null) return new PlayerClanData("", -1, -1, ""); // not in a clan
+        if (clanSettings == null) {
+            int status = client.getVarbitValue(VarbitID.CLAN_AFFINITYSTATUS);
+            return NO_CLAN_STATUSES.contains(status) ? PlayerClanData.NONE : null;
+        }
 
-        ClanMember member = clanSettings.findMember(player.getName());
-        if (member == null) return null;
-
-        ClanRank rank = member.getRank();
-        if (rank == null) return null;
-
-        ClanTitle title = clanSettings.titleForRank(rank);
-        if (title == null) return null;
-
-        return new PlayerClanData(clanSettings.getName(), rank.getRank(), title.getId(), title.getName());
+        return PlayerClanData.of(clanSettings, player.getName());
     }
 
     public @Nullable String getPlayerGroupName() {

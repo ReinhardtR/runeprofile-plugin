@@ -12,3 +12,6 @@ clan-rank-icons.json
 item-icons.json
 # Claude Code
 .claude/worktrees/
+
+# macOS
+.DS_Store

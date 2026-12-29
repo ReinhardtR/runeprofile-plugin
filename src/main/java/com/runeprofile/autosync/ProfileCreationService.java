@@ -65,11 +65,19 @@ public class ProfileCreationService {
     // Delay before the initial sync, so login-time data (clan channels, etc.) has loaded
     private static final int INITIAL_SYNC_DELAY_SECONDS = 60;
 
+    // Some clients report account number 0 for a moment after a login. A private
+    // server does so forever, hence the limit; the next area load tries again.
+    private static final int ACCOUNT_RETRY_SECONDS = 5;
+    private static final int MAX_ACCOUNT_RETRIES = 12;
+    private ScheduledFuture<?> accountRetry;
+    private volatile boolean running;
+
     // The scheduled initial sync, cancelled if the player logs out while waiting
     private ScheduledFuture<?> pendingInitialSync;
     private String pendingInitialSyncAccountId;
 
     public void startUp() {
+        running = true;
         eventBus.register(this);
         // The plugin can be installed from the plugin hub while already logged in,
         // in which case no GameStateChanged event will fire - check right away.
@@ -77,7 +85,9 @@ public class ProfileCreationService {
     }
 
     public void shutDown() {
+        running = false;
         eventBus.unregister(this);
+        cancelAccountRetry();
         cancelPendingInitialSync();
         checkedAccountIds.clear();
     }
@@ -108,9 +118,20 @@ public class ProfileCreationService {
     }
 
     private void scheduleCheck(boolean delayInitialSync) {
+        scheduleCheck(delayInitialSync, MAX_ACCOUNT_RETRIES);
+    }
+
+    private void scheduleCheck(boolean delayInitialSync, int retriesLeft) {
         if (!config.autosyncProfile()) return;
 
         clientThread.invokeLater(() -> {
+            if (client.getGameState() == GameState.LOGGED_IN && !AccountHash.isAccount(client.getAccountHash())) {
+                if (retriesLeft > 0) {
+                    scheduleAccountRetry(delayInitialSync, retriesLeft - 1);
+                }
+                return;
+            }
+
             if (!PlayerState.isValidPlayerState(client)) return;
 
             String accountId = AccountHash.getHashed(client);
@@ -122,6 +143,20 @@ public class ProfileCreationService {
 
             checkProfileExists(accountId, delayInitialSync);
         });
+    }
+
+    private synchronized void scheduleAccountRetry(boolean delayInitialSync, int retriesLeft) {
+        cancelAccountRetry();
+        if (!running) return;
+        accountRetry = scheduledExecutorService.schedule(() -> scheduleCheck(delayInitialSync, retriesLeft),
+                ACCOUNT_RETRY_SECONDS, TimeUnit.SECONDS);
+    }
+
+    private synchronized void cancelAccountRetry() {
+        if (accountRetry != null) {
+            accountRetry.cancel(false);
+            accountRetry = null;
+        }
     }
 
     private void checkProfileExists(String accountId, boolean delayInitialSync) {

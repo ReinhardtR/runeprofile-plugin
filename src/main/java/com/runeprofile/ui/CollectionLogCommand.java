@@ -4,7 +4,9 @@ import com.runeprofile.RuneProfileApiClient;
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
 import com.runeprofile.autosync.BossRecordsService;
+import com.runeprofile.autosync.ManifestService;
 import com.runeprofile.data.BossRecords;
+import com.runeprofile.data.ClientVariables;
 import com.runeprofile.data.CollectionLogCounter;
 import com.runeprofile.data.CollectionLogItem;
 import com.runeprofile.data.CollectionLogPage;
@@ -64,6 +66,9 @@ public class CollectionLogCommand {
 
     @Inject
     private BossRecordsService bossRecordsService;
+
+    @Inject
+    private ManifestService manifestService;
 
     static final String GAP = "  ";
 
@@ -135,6 +140,9 @@ public class CollectionLogCommand {
         }
 
         BossRecords records = bossRecordsService.collect();
+        ClientVariables variables = ClientVariables.read(client, manifestService.getManifest());
+        records.setVarps(variables.getVarps());
+        records.setVarbits(variables.getVarbits());
         if (records.isEmpty() || Objects.equals(records, lastSubmittedRecords)) {
             return false;
         }

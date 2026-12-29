@@ -3,9 +3,11 @@ package com.runeprofile.data;
 import lombok.Data;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Data
 public class Manifest {
@@ -14,7 +16,6 @@ public class Manifest {
     // ignores the values Gson writes into the field.
     int version = -1;
     Map<String, List<String>> pages = new HashMap<>();
-    int[] combatAchievementVarps = new int[0];
 
     /**
      * Quest ids to poll for state, regenerated from the game cache by the backend.
@@ -35,6 +36,36 @@ public class Manifest {
      * add tracked drops (vestiges, Araxxor pieces, ...) without a plugin update.
      */
     List<SpecialValuableDrop> specialValuableDrops = new ArrayList<>();
+
+    /**
+     * Every item id tracked by the collection log, used to filter looted items
+     * down to the ones worth reporting a quantity change for. A set rather than
+     * an array because every use is a membership test, one per looted item.
+     * Empty in an older manifest, which turns quantity increases off.
+     */
+    Set<Integer> collectionLogItemIds = Collections.emptySet();
+
+    /**
+     * Pets, to name the ones the game does not. Empty in an older manifest,
+     * which turns duplicate pets off.
+     */
+    List<Pet> pets = new ArrayList<>();
+
+    @Data
+    public static class Pet {
+        int itemId = 0;
+        String name = "";
+        /** Npcs whose kill can only have given this pet. */
+        List<String> npcs = new ArrayList<>();
+    }
+
+    /**
+     * Client varps and varbits whose raw values go along with every sync. What
+     * they mean is up to the server, so it can track more without a plugin
+     * update. Empty means nothing is read.
+     */
+    int[] trackedVarps = new int[0];
+    int[] trackedVarbits = new int[0];
 
     @Data
     public static class SpecialValuableDrop {

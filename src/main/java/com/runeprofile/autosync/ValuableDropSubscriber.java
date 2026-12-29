@@ -4,6 +4,8 @@ import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.RuneProfilePlugin;
 import com.runeprofile.data.Manifest;
 import com.runeprofile.data.activities.ValuableDropActivity;
+import com.runeprofile.events.ServerLootReceived;
+import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.ItemUtils;
 import com.runeprofile.utils.PlayerState;
 import lombok.extern.slf4j.Slf4j;
@@ -13,14 +15,11 @@ import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
-import net.runelite.client.plugins.loottracker.LootReceived;
-import net.runelite.http.api.loottracker.LootRecordType;
 
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +49,9 @@ public class ValuableDropSubscriber {
     @Inject
     private ManifestService manifestService;
 
+    @Inject
+    private DiagnosticsLog diagnosticsLog;
+
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private boolean isEnabled() {
         return config.autosyncProfile() && config.trackValuableDrops() && PlayerState.isValidPlayerState(client);
@@ -63,34 +65,37 @@ public class ValuableDropSubscriber {
         eventBus.unregister(this);
     }
 
+    // Player kills never reach this event: the feed never carries them and the
+    // Loot Tracker fallback drops them
     @Subscribe
-    public void onLootReceived(LootReceived event) {
-        if (!isEnabled() || event.getType() == LootRecordType.PLAYER) {
+    public void onServerLootReceived(ServerLootReceived event) {
+        if (!isEnabled()) {
             return;
         }
 
-        handleItemsReceived(event.getItems());
-    }
-
-    private void handleItemsReceived(Collection<ItemStack> items) {
         List<ValuableDropActivity> valuableDrops = new ArrayList<>();
 
         Manifest manifest = manifestService.getManifest();
         Map<Integer, Integer> valueOverrides = buildValueOverrides(manifest);
         int threshold = resolveThreshold(manifest);
 
-        for (ItemStack itemStack : items) {
+        for (ItemStack itemStack : event.getItems()) {
             ItemComposition item = itemManager.getItemComposition(itemStack.getId());
             int itemId = ItemUtils.getUnnotedItemId(item);
             long value = ItemUtils.getPerceivedItemValue(itemManager, itemId, valueOverrides);
-
-            if (value >= threshold) {
-                for (int i = 0; i < itemStack.getQuantity(); i++) {
-                    log.debug("Valuable drop detected: {} (ID: {}, Value: {})", item.getName(), itemId, value);
-                    // Add each item as a separate drop
-                    valuableDrops.add(new ValuableDropActivity(new ValuableDropActivity.Data(itemId, value)));
-                }
+            if (value < threshold) {
+                continue;
             }
+
+            for (int i = 0; i < itemStack.getQuantity(); i++) {
+                log.debug("Valuable drop detected: {} (ID: {}, Value: {})", item.getName(), itemId, value);
+                // Add each item as a separate drop
+                valuableDrops.add(new ValuableDropActivity(new ValuableDropActivity.Data(itemId, value)));
+            }
+
+            diagnosticsLog.write("DROP", "sent " + itemId + " " + item.getName() + " x" + itemStack.getQuantity()
+                    + " value=" + value + " threshold=" + threshold
+                    + " from=" + event.getSourceType() + ":" + event.getSourceId());
         }
 
         if (valuableDrops.isEmpty()) {
