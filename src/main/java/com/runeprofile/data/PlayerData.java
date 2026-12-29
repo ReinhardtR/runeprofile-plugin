@@ -1,6 +1,7 @@
 package com.runeprofile.data;
 
 import lombok.Data;
+import lombok.ToString;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
@@ -8,6 +9,8 @@ import java.util.Map;
 
 @Data
 public class PlayerData {
+    // Proves the profile is yours, so it must not end up in a shared log
+    @ToString.Exclude
     private String id;
     private String username;
     private Integer accountType;

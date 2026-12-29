@@ -242,7 +242,8 @@ public class ServerLootSubscriber {
             return;
         }
 
-        if (!config.autosyncProfile() && !config.trackValuableDrops()) {
+        // Neither counts nor valuable drops are tracked without it
+        if (!config.autosyncProfile()) {
             return;
         }
 

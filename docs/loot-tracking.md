@@ -62,7 +62,8 @@ RuneLite's Loot Tracker forgets a chest was looted once the player leaves the
 instance and reports that loot twice. `UnclaimedChestLoot` compares the contents
 with what was last read, until the container has been emptied or a chest is
 opened inside a newly entered instance (another raid, possibly with the same
-unique).
+unique). What was read is forgotten when the client closes or another
+account or a seasonal world is played, so loot still unclaimed then counts again.
 
 ### 3. RuneLite's Loot Tracker — `LootTrackerFallbackSubscriber`
 
