@@ -172,7 +172,7 @@ public class CollectionLogWidgetSubscriber {
         // collection log while viewing it through the POH adventure log.
         boolean isOpenedFromAdventureLog = client.getVarbitValue(VarbitID.COLLECTION_POH_HOST_BOOK_OPEN) == 1;
         if (isOpenedFromAdventureLog) {
-            playerDataService.clearItems();
+            dropReadItems();
             return;
         }
 
@@ -249,8 +249,14 @@ public class CollectionLogWidgetSubscriber {
             boolean isOpenedFromAdventureLog = client.getVarbitValue(VarbitID.COLLECTION_POH_HOST_BOOK_OPEN) == 1;
             if (isOpenedFromAdventureLog) {
                 log.debug("Collection log opened from adventure log, clearing stored items to avoid incorrect updates.");
-                playerDataService.clearItems();
+                dropReadItems();
             }
         }
+    }
+
+    private void dropReadItems() {
+        // Including those of a read that has not finished
+        reset();
+        playerDataService.clearItems();
     }
 }

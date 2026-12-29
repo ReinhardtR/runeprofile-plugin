@@ -150,6 +150,8 @@ public class RuneProfilePlugin extends Plugin {
     private final AtomicBoolean syncRequestedWhileRunning = new AtomicBoolean(false);
     // The event source of a manual sync among those, so the player gets an answer
     private final AtomicReference<String> manualSyncRequestedWhileRunning = new AtomicReference<>();
+    // Off once the plugin is turned off, which a sync may outlive
+    private volatile boolean running;
 
     @Provides
     RuneProfileConfig provideConfig(ConfigManager configManager) {
@@ -158,6 +160,7 @@ public class RuneProfilePlugin extends Plugin {
 
     @Override
     protected void startUp() {
+        running = true;
         configMigration.migrate();
 
         this.runeProfilePanel = injector.getInstance(RuneProfilePanel.class);
@@ -197,6 +200,7 @@ public class RuneProfilePlugin extends Plugin {
 
     @Override
     protected void shutDown() {
+        running = false;
         runeProfilePanel.shutDown();
 
         manifestService.shutDown();
@@ -248,6 +252,10 @@ public class RuneProfilePlugin extends Plugin {
                 syncRequestedWhileRunning.set(true);
             } else {
                 manualSyncRequestedWhileRunning.set(eventSource);
+            }
+            if (!syncInProgress.get()) {
+                // It ended in between and did not see the request
+                runSkippedSync();
             }
             log.debug("Sync already in progress, skipping {}", eventSource);
 
@@ -302,7 +310,6 @@ public class RuneProfilePlugin extends Plugin {
                     } finally {
                         syncInProgress.set(false);
                     }
-                    boolean followUpRequested = syncRequestedWhileRunning.getAndSet(false);
 
                     if (ex != null) {
                         log.error("Error updating profile", ex);
@@ -310,7 +317,7 @@ public class RuneProfilePlugin extends Plugin {
                         final String errorMessage = Utils.getApiErrorMessage(ex, "Failed to update your profile.");
 
                         autoSyncScheduler.onSyncFinished(false);
-                        runSkippedSync(followUpRequested);
+                        runSkippedSync();
 
                         diagnosticsLog.write("SYNC", "failed (" + eventSource + ") after "
                                 + (System.currentTimeMillis() - startedAt) + "ms: " + errorMessage
@@ -336,18 +343,22 @@ public class RuneProfilePlugin extends Plugin {
                         diagnosticsLog.write("SYNC", "ok (" + eventSource + ") after "
                                 + (System.currentTimeMillis() - startedAt) + "ms items=" + data.getItems().size()
                                 + " deltas=" + data.getItemDeltas().size()
-                                + " follow_up=" + followUpRequested);
+                                + " follow_up=" + syncRequestedWhileRunning.get());
                     }
 
                     autoSyncScheduler.onSyncFinished(true);
                     eventBus.post(new ProfileUpdated());
 
-                    runSkippedSync(followUpRequested);
+                    runSkippedSync();
                 });
     }
 
-    private void runSkippedSync(boolean requested) {
+    private void runSkippedSync() {
+        boolean requested = syncRequestedWhileRunning.getAndSet(false);
         String manualSource = manualSyncRequestedWhileRunning.getAndSet(null);
+        if (!running) {
+            return;
+        }
         if (manualSource != null) {
             // Carries whatever a skipped automatic sync would have
             scheduledExecutorService.execute(() -> updateProfileAsync(false, manualSource));
