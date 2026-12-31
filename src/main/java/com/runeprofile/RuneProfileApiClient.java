@@ -39,6 +39,9 @@ public class RuneProfileApiClient {
     // increment when making breaking changes to how the plugin users the API
     private static final String version = "2.0.0";
 
+    // The version in runelite-plugin.properties, which can't be read at runtime
+    static final String PLUGIN_VERSION = "2.15.0";
+
     private final HttpUrl baseUrl;
 
     @Inject
@@ -57,7 +60,7 @@ public class RuneProfileApiClient {
     @Inject
     public RuneProfileApiClient() {
         String runeliteVersion = RuneLiteProperties.getVersion();
-        userAgent = "RuneLite:" + runeliteVersion + "," + "Client:" + version;
+        userAgent = "RuneLite:" + runeliteVersion + "," + "Client:" + version + "," + "Plugin:" + PLUGIN_VERSION;
 
         baseUrl = LOCAL_API
                 ? new HttpUrl.Builder().scheme("http").host("localhost").port(8787).build()
