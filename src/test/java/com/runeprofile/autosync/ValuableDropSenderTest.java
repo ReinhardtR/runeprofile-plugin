@@ -3,6 +3,7 @@ package com.runeprofile.autosync;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.runeprofile.RuneProfileApiClient;
+import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.data.activities.ValuableDropActivity;
 import com.runeprofile.utils.DiagnosticsLog;
 import net.runelite.api.Client;
@@ -46,10 +47,12 @@ public class ValuableDropSenderTest {
     private final BlockingQueue<Long> delays = new LinkedBlockingQueue<>();
     private final BlockingQueue<Runnable> scheduled = new LinkedBlockingQueue<>();
     private final BlockingQueue<String> messages = new LinkedBlockingQueue<>();
+    private boolean trackDrops = true;
     private OkHttpClient http;
 
     @Before
     public void setUp() throws Exception {
+        sender.startUp();
         http = new OkHttpClient.Builder().addInterceptor(chain -> {
             Buffer body = new Buffer();
             chain.request().body().writeTo(body);
@@ -69,6 +72,7 @@ public class ValuableDropSenderTest {
         set(ValuableDropSender.class, sender, "runeProfileApiClient", api);
         set(ValuableDropSender.class, sender, "client", fake(Client.class));
         set(ValuableDropSender.class, sender, "scheduledExecutorService", fake(ScheduledExecutorService.class));
+        set(ValuableDropSender.class, sender, "config", fake(RuneProfileConfig.class));
         set(ValuableDropSender.class, sender, "diagnosticsLog", new DiagnosticsLog());
         set(ValuableDropSender.class, sender, "clientThread", new ClientThread() {
             @Override
@@ -133,6 +137,21 @@ public class ValuableDropSenderTest {
         assertNothingFollows();
     }
 
+    @Test
+    public void nothingIsSentAgainOnceTrackingOrThePluginIsOff() throws Exception {
+        answers.add(LOST);
+        send();
+        send();
+        next(requests);
+        next(requests);
+        trackDrops = false;
+        next(scheduled).run();
+        trackDrops = true;
+        sender.shutDown();
+        next(scheduled).run();
+        assertNull(requests.poll(300, TimeUnit.MILLISECONDS));
+    }
+
     private void send() {
         ValuableDropActivity drop = new ValuableDropActivity(new ValuableDropActivity.Data(24777, 5_000_000));
         sender.send("account", List.of(drop, drop));
@@ -155,6 +174,10 @@ public class ValuableDropSenderTest {
                     delays.add(((TimeUnit) args[2]).toSeconds((Long) args[1]));
                     scheduled.add((Runnable) args[0]);
                     return null;
+                case "autosyncProfile":
+                    return true;
+                case "trackValuableDrops":
+                    return trackDrops;
                 case "getGameState":
                     return GameState.LOGGED_IN;
                 case "addChatMessage":

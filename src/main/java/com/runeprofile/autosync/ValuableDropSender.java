@@ -1,6 +1,7 @@
 package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfileApiClient;
+import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.data.AddActivities;
 import com.runeprofile.data.activities.ValuableDropActivity;
 import com.runeprofile.utils.DiagnosticsLog;
@@ -42,7 +43,20 @@ public class ValuableDropSender {
     private RuneProfileApiClient runeProfileApiClient;
 
     @Inject
+    private RuneProfileConfig config;
+
+    @Inject
     private DiagnosticsLog diagnosticsLog;
+
+    private volatile boolean running;
+
+    public void startUp() {
+        running = true;
+    }
+
+    public void shutDown() {
+        running = false;
+    }
 
     /** @param accountId whose drops these are: another account may be on by the time of a retry */
     public void send(String accountId, List<ValuableDropActivity> drops) {
@@ -64,7 +78,11 @@ public class ValuableDropSender {
             int delay = RETRY_DELAYS_SECONDS[retries];
             log.debug("Sending valuable drops failed, trying again in {} seconds", delay, ex);
             diagnosticsLog.write("DROP", "sending failed, trying again in " + delay + "s: " + ex.getMessage());
-            scheduledExecutorService.schedule(() -> send(request, retries + 1), delay, TimeUnit.SECONDS);
+            scheduledExecutorService.schedule(() -> {
+                if (running && config.autosyncProfile() && config.trackValuableDrops()) {
+                    send(request, retries + 1);
+                }
+            }, delay, TimeUnit.SECONDS);
             return;
         }
 

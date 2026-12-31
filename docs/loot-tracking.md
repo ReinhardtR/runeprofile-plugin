@@ -99,7 +99,8 @@ unit of quantity, fed from the sources above.
 fails it tries again after 5 and 30 seconds, then 2, 10 and 30 minutes, unless
 the server turned it down. Each request has an id that stays the same, and the
 server stores and posts the drops of an id once, so a request that did arrive
-does no harm. Drops still waiting are lost when the client closes.
+does no harm. Drops still waiting are dropped when the client closes, or when
+tracking is turned off.
 
 ## Collection log quantities
 
