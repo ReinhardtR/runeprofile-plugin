@@ -138,7 +138,7 @@ public class PetInBackpackTest {
         Map<String, Object> answers = new HashMap<>();
         answers.put("getTickCount", 1);
         answers.put("getGameState", GameState.LOGGED_IN);
-        answers.put("getAccountHash", 1L);
+        answers.put("getAccountHash", 1L << 40);
         answers.put("getName", "Player");
         answers.put("getWorldType", EnumSet.noneOf(WorldType.class));
         answers.put("autosyncProfile", true);

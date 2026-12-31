@@ -24,8 +24,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 public class RsnChangeSubscriberTest {
-    private static final long MAIN = 1;
-    private static final long ALT = 2;
+    private static final long MAIN = 1L << 40;
+    private static final long ALT = 2L << 40;
 
     // By account, as RuneLite keeps them
     private final Map<Long, String> syncedNames = new HashMap<>();
