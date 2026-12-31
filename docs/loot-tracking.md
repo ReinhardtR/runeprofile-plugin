@@ -92,8 +92,14 @@ Chest". Earlier versions recorded loot key contents as valuable drops.
 
 ## Valuable drops
 
-Manifest value overrides, threshold, one activity per unit of quantity, fed from
-the sources above.
+Manifest value overrides, threshold per item (not per stack), one activity per
+unit of quantity, fed from the sources above.
+
+`ValuableDropSender` sends the drops of one loot event in one request. When that
+fails it tries again after 5 and 30 seconds, then 2, 10 and 30 minutes, unless
+the server turned it down. Each request has an id that stays the same, and the
+server stores and posts the drops of an id once, so a request that did arrive
+does no harm. Drops still waiting are lost when the client closes.
 
 ## Collection log quantities
 
