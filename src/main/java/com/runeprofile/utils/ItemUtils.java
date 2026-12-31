@@ -9,8 +9,6 @@ import javax.annotation.Nullable;
 import java.util.Map;
 
 public class ItemUtils {
-    public static final String ITEM_CACHE_BASE_URL = "https://static.runelite.net/cache/item/";
-
     /**
      * Default cutoff used until the manifest is loaded. The backend can override
      * this via the manifest.
