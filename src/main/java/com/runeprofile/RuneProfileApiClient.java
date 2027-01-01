@@ -245,6 +245,21 @@ public class RuneProfileApiClient {
                 .thenApplyAsync((response) -> handleResponse(response, AccountInfo.class));
     }
 
+    public CompletableFuture<MyClan> getMyClanAsync(String accountHash) {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("id", accountHash);
+        return postHttpRequestAsync(buildApiUrl("clans", "mine"), gson.toJson(payload))
+                .thenApplyAsync((response) -> handleResponse(response, MyClan.class));
+    }
+
+    public CompletableFuture<ClanSyncResult> syncClanAsync(String accountHash, ClanRoster roster, boolean isAutomatic) {
+        JsonObject payload = gson.toJsonTree(roster).getAsJsonObject();
+        payload.addProperty("id", accountHash);
+        payload.addProperty("isAutomatic", isAutomatic);
+        return postHttpRequestAsync(buildApiUrl("clans", "sync"), gson.toJson(payload))
+                .thenApplyAsync((response) -> handleResponse(response, ClanSyncResult.class));
+    }
+
     public CompletableFuture<List<ActivityRecord>> getValuableDropsAsync(String accountHash, int limit) {
         HttpUrl url = buildApiUrl("profiles", "accounts", accountHash, "activities")
                 .newBuilder()

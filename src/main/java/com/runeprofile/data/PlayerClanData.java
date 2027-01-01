@@ -59,9 +59,13 @@ public class PlayerClanData {
     private static @Nullable String findOwner(ClanSettings clan) {
         return clan.getMembers().stream()
                 .filter(member -> member.getName() != null && ClanRank.OWNER.equals(member.getRank()))
-                .map(member -> Text.removeTags(member.getName()).replaceAll("[^A-Za-z0-9_-]", " ").trim())
+                .map(member -> cleanName(member.getName()))
                 .findFirst()
                 .orElse(null);
+    }
+
+    static String cleanName(String name) {
+        return Text.removeTags(name).replaceAll("[^A-Za-z0-9_-]", " ").trim();
     }
 
     // Names hold letters, digits and separators, and the game treats every separator as the same
@@ -69,12 +73,12 @@ public class PlayerClanData {
         return Text.removeTags(name).replaceAll("[^A-Za-z0-9]", " ").trim().toLowerCase(Locale.ROOT);
     }
 
-    private static @Nullable String joinedOn(ClanMember player) {
+    static @Nullable String joinedOn(ClanMember player) {
         LocalDate date = player.getJoinDate();
         return date == null || date.isBefore(CLANS_RELEASED) ? null : date.toString();
     }
 
-    private static String defaultTitle(ClanRank rank) {
+    static String defaultTitle(ClanRank rank) {
         return ClanRank.OWNER.equals(rank) ? "Owner" : "Member";
     }
 }

@@ -68,6 +68,9 @@ public class RuneProfilePlugin extends Plugin {
     private AutoSyncScheduler autoSyncScheduler;
 
     @Inject
+    private ClanSyncService clanSyncService;
+
+    @Inject
     private ProfileCreationService profileCreationService;
 
     @Inject
@@ -177,6 +180,7 @@ public class RuneProfilePlugin extends Plugin {
         playerDataService.startUp();
 
         autoSyncScheduler.startUp();
+        clanSyncService.startUp();
         profileCreationService.startUp();
         serverLootSubscriber.startUp();
         rewardContainerSubscriber.startUp();
@@ -211,6 +215,7 @@ public class RuneProfilePlugin extends Plugin {
         playerDataService.shutDown();
 
         autoSyncScheduler.shutDown();
+        clanSyncService.shutDown();
         profileCreationService.shutDown();
         serverLootSubscriber.shutDown();
         rewardContainerSubscriber.shutDown();
@@ -436,6 +441,20 @@ public class RuneProfilePlugin extends Plugin {
                     return runeProfileApiClient.getCustomizeLinkAsync(accountId, page);
                 })
                 .thenAccept((link) -> LinkBrowser.browse(link.getUrl()));
+    }
+
+    /**
+     * Sends who is in the clan. Opens the website when the list has to be checked first.
+     */
+    public CompletableFuture<Void> syncClanAsync() {
+        return clanSyncService.syncAsync().thenAccept((result) -> {
+            clientThread.invokeLater(() -> {
+                client.addChatMessage(ChatMessageType.CONSOLE, "RuneProfile", result.describe(), "RuneProfile");
+            });
+            if (result.getUrl() != null) {
+                LinkBrowser.browse(result.getUrl());
+            }
+        });
     }
 
     public void updateModelAsync() {
