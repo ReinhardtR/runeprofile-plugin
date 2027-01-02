@@ -1,10 +1,10 @@
 package com.runeprofile.autosync;
 
 import com.runeprofile.RuneProfileConfig;
-import com.runeprofile.RuneProfilePlugin;
 import com.runeprofile.data.Manifest;
 import com.runeprofile.data.activities.ValuableDropActivity;
 import com.runeprofile.events.ServerLootReceived;
+import com.runeprofile.utils.AccountHash;
 import com.runeprofile.utils.DiagnosticsLog;
 import com.runeprofile.utils.ItemUtils;
 import com.runeprofile.utils.PlayerState;
@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ScheduledExecutorService;
 
 @Slf4j
 @Singleton
@@ -32,16 +31,13 @@ public class ValuableDropSubscriber {
     private EventBus eventBus;
 
     @Inject
-    private ScheduledExecutorService scheduledExecutorService;
-
-    @Inject
     private Client client;
 
     @Inject
     private ItemManager itemManager;
 
     @Inject
-    private RuneProfilePlugin plugin;
+    private ValuableDropSender valuableDropSender;
 
     @Inject
     private RuneProfileConfig config;
@@ -102,7 +98,7 @@ public class ValuableDropSubscriber {
             return;
         }
 
-        scheduledExecutorService.execute(() -> plugin.addActivitiesAsync(valuableDrops));
+        valuableDropSender.send(AccountHash.getHashed(client), valuableDrops);
     }
 
     /**

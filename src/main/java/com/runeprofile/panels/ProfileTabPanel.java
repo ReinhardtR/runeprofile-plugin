@@ -4,6 +4,7 @@ import com.runeprofile.RuneProfileApiClient;
 import com.runeprofile.RuneProfilePlugin;
 import com.runeprofile.autosync.PlayerDataService;
 import com.runeprofile.data.AccountInfo;
+import com.runeprofile.events.ClanRoleChanged;
 import com.runeprofile.events.ProfileCreated;
 import com.runeprofile.events.ProfileDeleted;
 import com.runeprofile.utils.Utils;
@@ -80,6 +81,11 @@ public class ProfileTabPanel extends JPanel {
     @Subscribe
     public void onProfileDeleted(ProfileDeleted event) {
         refresh(true);
+    }
+
+    @Subscribe
+    public void onClanRoleChanged(ClanRoleChanged event) {
+        SwingUtilities.invokeLater(() -> mainButtonsPanel.setCanSyncClan(event.isCanSync()));
     }
 
     /**

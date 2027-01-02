@@ -10,4 +10,6 @@ import java.util.List;
 public class AddActivities {
     private final String id;
     private final List<? extends Activity<? extends ActivityData>> activities;
+    // The same when the request is sent again, so the server adds them once
+    private final String requestId;
 }

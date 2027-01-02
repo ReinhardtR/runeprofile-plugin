@@ -17,6 +17,7 @@ public class MainButtonsPanel extends JPanel {
     private final JPanel wrapper = new JPanel(new GridLayout(0, 1, 0, 6));
     private final JButton customizeProfileButton;
     private final JButton customizeClanButton;
+    private final JButton syncClanButton;
 
     @Inject
     public MainButtonsPanel(RuneProfilePlugin plugin, Client client) {
@@ -46,6 +47,23 @@ public class MainButtonsPanel extends JPanel {
         // Customize Clan, added once we know the player may do that
         customizeClanButton = createCustomizeButton(plugin, CustomizePage.CLAN);
 
+        // Sync Clan, the same
+        syncClanButton = createButton("Sync Clan");
+        syncClanButton.addActionListener(e -> {
+            syncClanButton.setEnabled(false);
+            plugin.syncClanAsync().whenComplete((v, ex) -> SwingUtilities.invokeLater(() -> {
+                syncClanButton.setEnabled(true);
+                if (ex == null) return;
+                log.warn("Could not sync the clan", ex);
+                JOptionPane.showMessageDialog(
+                        this,
+                        Utils.getApiErrorMessage(ex, "Could not sync your clan. Please try again."),
+                        "Sync Clan",
+                        JOptionPane.ERROR_MESSAGE
+                );
+            }));
+        });
+
         // Delete Profile, at the bottom of the side panel, away from the rest
         JButton deleteProfileButton = createButton("Delete Profile");
         deleteProfileButton.addActionListener(e -> {
@@ -69,6 +87,15 @@ public class MainButtonsPanel extends JPanel {
         wrapper.remove(customizeClanButton);
         if (canCustomizeClan) {
             wrapper.add(customizeClanButton, wrapper.getComponentZOrder(customizeProfileButton) + 1);
+        }
+        revalidate();
+        repaint();
+    }
+
+    public void setCanSyncClan(boolean canSyncClan) {
+        wrapper.remove(syncClanButton);
+        if (canSyncClan) {
+            wrapper.add(syncClanButton);
         }
         revalidate();
         repaint();

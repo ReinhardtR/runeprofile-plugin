@@ -40,7 +40,7 @@ public class RuneProfileApiClient {
     private static final String version = "2.0.0";
 
     // The version in runelite-plugin.properties, which can't be read at runtime
-    static final String PLUGIN_VERSION = "2.15.0";
+    static final String PLUGIN_VERSION = "2.16.0";
 
     private final HttpUrl baseUrl;
 
@@ -243,6 +243,30 @@ public class RuneProfileApiClient {
         HttpUrl url = buildApiUrl("profiles", "accounts", accountHash);
         return getHttpRequestAsync(url)
                 .thenApplyAsync((response) -> handleResponse(response, AccountInfo.class));
+    }
+
+    public CompletableFuture<MyClan> getMyClanAsync(String accountHash) {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("id", accountHash);
+        return postHttpRequestAsync(buildApiUrl("clans", "mine"), gson.toJson(payload))
+                .thenApplyAsync((response) -> handleResponse(response, MyClan.class));
+    }
+
+    public CompletableFuture<ClanSyncResult> syncClanAsync(String accountHash, ClanRoster roster, boolean isAutomatic) {
+        JsonObject payload = gson.toJsonTree(roster).getAsJsonObject();
+        payload.addProperty("id", accountHash);
+        payload.addProperty("isAutomatic", isAutomatic);
+        return postHttpRequestAsync(buildApiUrl("clans", "sync"), gson.toJson(payload))
+                .thenApplyAsync((response) -> handleResponse(response, ClanSyncResult.class));
+    }
+
+    public CompletableFuture<Void> checkClanAsync(String accountHash, ClanRoster roster) {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("id", accountHash);
+        payload.addProperty("clanName", roster.getClanName());
+        payload.add("members", gson.toJsonTree(roster.getMembers()));
+        return postHttpRequestAsync(buildApiUrl("clans", "check"), gson.toJson(payload))
+                .thenApplyAsync((response) -> handleResponse(response, null));
     }
 
     public CompletableFuture<List<ActivityRecord>> getValuableDropsAsync(String accountHash, int limit) {
