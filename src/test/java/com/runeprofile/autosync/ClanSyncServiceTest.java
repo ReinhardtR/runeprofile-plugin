@@ -1,5 +1,6 @@
 package com.runeprofile.autosync;
 
+import com.google.gson.Gson;
 import com.runeprofile.RuneProfileApiClient;
 import com.runeprofile.RuneProfileConfig;
 import com.runeprofile.data.ClanRoster;
@@ -46,6 +47,8 @@ public class ClanSyncServiceTest {
     private long account = 1L << 40;
     private boolean isEnabled = true;
     private MyClan answer = new MyClan(new MyClan.Clan("Test Clan", "staff"), Collections.emptyList(), false);
+    private CompletableFuture<MyClan> lateAnswer;
+    private CompletableFuture<Void> checkAnswer = CompletableFuture.completedFuture(null);
     private CompletableFuture<ClanSyncResult> syncAnswer = CompletableFuture.completedFuture(new ClanSyncResult("applied", 1, 0, null));
 
     @Before
@@ -58,13 +61,13 @@ public class ClanSyncServiceTest {
             @Override
             public CompletableFuture<MyClan> getMyClanAsync(String accountHash) {
                 asked++;
-                return CompletableFuture.completedFuture(answer);
+                return lateAnswer == null ? CompletableFuture.completedFuture(answer) : lateAnswer;
             }
 
             @Override
             public CompletableFuture<Void> checkClanAsync(String accountHash, ClanRoster roster) {
                 checked.add(roster.getMembers().size() + "");
-                return CompletableFuture.completedFuture(null);
+                return checkAnswer;
             }
 
             @Override
@@ -164,6 +167,49 @@ public class ClanSyncServiceTest {
         members.addAll(loaded);
         look(3);
         assertEquals(Collections.singletonList("2"), checked);
+    }
+
+    @Test
+    public void sendsAListThatFailedWhenAskedAgain() throws Exception {
+        answer = new MyClan(null, null, true);
+        checkAnswer = new CompletableFuture<>();
+        checkAnswer.completeExceptionally(new IllegalStateException("down"));
+        look(5);
+        assertEquals(1, checked.size());
+
+        set("askedAt", 0L);
+        look(5);
+        assertEquals(2, checked.size());
+    }
+
+    @Test
+    public void ignoresAnAnswerThatComesTooLate() {
+        CompletableFuture<MyClan> forAnother = new CompletableFuture<>();
+        lateAnswer = forAnother;
+        look(1);
+        account++;
+        lateAnswer = new CompletableFuture<>();
+        look(1);
+        forAnother.complete(new MyClan(null, null, true));
+        look(3);
+        assertEquals("another account", Collections.emptyList(), checked);
+
+        service.shutDown();
+        lateAnswer.complete(new MyClan(null, null, true));
+        look(3);
+        assertEquals("turned off", Collections.emptyList(), checked);
+    }
+
+    @Test
+    public void sendsNothingWhenTheAnswerDoesNotSayIt() {
+        answer = new Gson().fromJson("{\"clan\":null,\"syncTimes\":[]}", MyClan.class);
+        look(3);
+        assertEquals(Collections.emptyList(), checked);
+
+        answer = new Gson().fromJson("{\"clan\":null,\"isListAsked\":true,\"syncTimes\":[]}", MyClan.class);
+        account++;
+        look(3);
+        assertEquals(1, checked.size());
     }
 
     @Test
