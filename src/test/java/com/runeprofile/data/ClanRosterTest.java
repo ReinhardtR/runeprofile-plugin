@@ -46,6 +46,13 @@ public class ClanRosterTest {
         assertNull(ClanRoster.of(clan(boss, member("Bob", null, 2024))));
     }
 
+    @Test
+    public void keepsThatSomeoneLostTheirName() {
+        ClanRoster roster = ClanRoster.of(clan(member("#Player12345678", RECRUIT, 2024)));
+
+        assertEquals("#Player12345678", roster.getMembers().get(0).getName());
+    }
+
     private static ClanMember member(String name, ClanRank rank, int year) {
         return fake(ClanMember.class, name, rank, LocalDate.of(year, 3, 9));
     }

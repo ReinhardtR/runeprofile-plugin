@@ -64,8 +64,9 @@ public class PlayerClanData {
                 .orElse(null);
     }
 
+    // Someone who lost their name has one like "#Player1234", which nobody else can have
     static String cleanName(String name) {
-        return Text.removeTags(name).replaceAll("[^A-Za-z0-9_-]", " ").trim();
+        return Text.removeTags(name).replaceAll("[^A-Za-z0-9#_-]", " ").trim();
     }
 
     // Names hold letters, digits and separators, and the game treats every separator as the same
