@@ -3,12 +3,9 @@ package com.runeprofile;
 import com.google.inject.Provides;
 
 import com.runeprofile.autosync.*;
-import com.runeprofile.data.AddActivities;
 import com.runeprofile.data.CustomizePage;
 import com.runeprofile.data.PlayerData;
 import com.runeprofile.data.UpdateProfileResult;
-import com.runeprofile.data.activities.Activity;
-import com.runeprofile.data.activities.ActivityData;
 import com.runeprofile.events.ProfileCreated;
 import com.runeprofile.events.ProfileUpdated;
 import com.runeprofile.pluginmessage.CollectionLogPluginMessage;
@@ -28,7 +25,6 @@ import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.util.LinkBrowser;
 
 import javax.inject.Inject;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -93,6 +89,9 @@ public class RuneProfilePlugin extends Plugin {
 
     @Inject
     private ValuableDropSubscriber valuableDropSubscriber;
+
+    @Inject
+    private ValuableDropSender valuableDropSender;
 
     @Inject
     private ClogQuantitySubscriber clogQuantitySubscriber;
@@ -185,6 +184,7 @@ public class RuneProfilePlugin extends Plugin {
         serverLootSubscriber.startUp();
         rewardContainerSubscriber.startUp();
         valuableDropSubscriber.startUp();
+        valuableDropSender.startUp();
         clogQuantitySubscriber.startUp();
         petDropSubscriber.startUp();
         collectionLogWidgetSubscriber.startUp();
@@ -220,6 +220,7 @@ public class RuneProfilePlugin extends Plugin {
         serverLootSubscriber.shutDown();
         rewardContainerSubscriber.shutDown();
         valuableDropSubscriber.shutDown();
+        valuableDropSender.shutDown();
         clogQuantitySubscriber.shutDown();
         petDropSubscriber.shutDown();
         collectionLogWidgetSubscriber.shutDown();
@@ -503,25 +504,4 @@ public class RuneProfilePlugin extends Plugin {
                     });
                 }));
     }
-
-    public void addActivitiesAsync(List<? extends Activity<? extends ActivityData>> activities) {
-        if (!PlayerState.isValidPlayerState(client)) {
-            throw new IllegalStateException("Invalid player state");
-        }
-
-        playerDataService.getAccountIdAsync().thenCompose((accountId) -> runeProfileApiClient.addActivities(new AddActivities(accountId, activities))).whenComplete((result, ex) -> {
-            if (ex != null) {
-                log.error("Error adding activities", ex);
-
-                final String errorMessage = Utils.getApiErrorMessage(ex, "Failed to add activities.");
-
-                clientThread.invokeLater(() -> {
-                    client.addChatMessage(ChatMessageType.CONSOLE, "RuneProfile", errorMessage, "RuneProfile");
-                });
-
-                throw new RuneProfileApiException(errorMessage);
-            }
-        });
-    }
-
 }
