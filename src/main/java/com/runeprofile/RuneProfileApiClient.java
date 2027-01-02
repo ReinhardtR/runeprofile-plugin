@@ -40,7 +40,7 @@ public class RuneProfileApiClient {
     private static final String version = "2.0.0";
 
     // The version in runelite-plugin.properties, which can't be read at runtime
-    static final String PLUGIN_VERSION = "2.15.0";
+    static final String PLUGIN_VERSION = "2.16.0";
 
     private final HttpUrl baseUrl;
 

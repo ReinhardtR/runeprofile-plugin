@@ -56,7 +56,7 @@ public interface RuneProfileConfig extends Config {
     @ConfigItem(
             keyName = "include_clan_data",
             name = "Include Clan in Profile",
-            description = "Include your clan on your RuneProfile.",
+            description = "Include your clan on your RuneProfile, and send who is in it when RuneProfile asks.",
             position = 3,
             section = profileSection
     )
