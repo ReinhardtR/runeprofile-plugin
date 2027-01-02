@@ -31,8 +31,8 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Keeps the clan on RuneProfile the same as in the game, for who manages it, and
- * syncs the profile when a competition of the clan starts or ends.
+ * Keeps the clan on RuneProfile the same as in the game, for who manages it or when
+ * nobody does, and syncs the profile when a competition of the clan starts or ends.
  */
 @Slf4j
 @Singleton
@@ -71,6 +71,7 @@ public class ClanSyncService {
     // The clan they manage
     @Nullable
     private String managedClan;
+    private boolean isListAsked;
     @Nullable
     private ClanRoster lastSent;
     private long lastSentAt;
@@ -127,6 +128,16 @@ public class ClanSyncService {
             ask(currentAccountId);
             return;
         }
+        if (isListAsked) {
+            ClanRoster roster = readRoster();
+            if (roster == null) return;
+            isListAsked = false;
+            apiClient.checkClanAsync(currentAccountId, roster).exceptionally((ex) -> {
+                log.debug("Could not send who is in the clan", ex);
+                return null;
+            });
+            return;
+        }
         if (managedClan == null || now - lastSentAt < HOUR_MILLIS) return;
 
         ClanRoster roster = readRoster();
@@ -145,6 +156,7 @@ public class ClanSyncService {
             }
             synchronized (this) {
                 if (lookFuture == null || !id.equals(accountId)) return;
+                isListAsked = answer.isListAsked();
                 setManagedClan(answer.getClan() == null ? null : answer.getClan().getName());
                 planProfileSyncs(answer.getSyncTimes() == null
                         ? Collections.emptySet()
@@ -203,6 +215,7 @@ public class ClanSyncService {
     private synchronized void forget(@Nullable String nextAccountId) {
         accountId = nextAccountId;
         askedAt = 0;
+        isListAsked = false;
         lastSent = null;
         lastSentAt = 0;
         setManagedClan(null);

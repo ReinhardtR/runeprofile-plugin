@@ -41,10 +41,11 @@ public class ClanSyncServiceTest {
     private final ClanSyncService service = new ClanSyncService();
     private final List<String> sent = new ArrayList<>();
     private final List<String> members = new ArrayList<>(Arrays.asList("Boss", "Bob"));
+    private final List<String> checked = new ArrayList<>();
     private int asked;
     private long account = 1L << 40;
     private boolean isEnabled = true;
-    private MyClan answer = new MyClan(new MyClan.Clan("Test Clan", "staff"), Collections.emptyList());
+    private MyClan answer = new MyClan(new MyClan.Clan("Test Clan", "staff"), Collections.emptyList(), false);
     private CompletableFuture<ClanSyncResult> syncAnswer = CompletableFuture.completedFuture(new ClanSyncResult("applied", 1, 0, null));
 
     @Before
@@ -58,6 +59,12 @@ public class ClanSyncServiceTest {
             public CompletableFuture<MyClan> getMyClanAsync(String accountHash) {
                 asked++;
                 return CompletableFuture.completedFuture(answer);
+            }
+
+            @Override
+            public CompletableFuture<Void> checkClanAsync(String accountHash, ClanRoster roster) {
+                checked.add(roster.getMembers().size() + "");
+                return CompletableFuture.completedFuture(null);
             }
 
             @Override
@@ -108,11 +115,11 @@ public class ClanSyncServiceTest {
 
     @Test
     public void sendsNothingForOthers() {
-        answer = new MyClan(null, null);
+        answer = new MyClan(null, null, false);
         look(3);
         assertEquals(1, asked);
 
-        answer = new MyClan(new MyClan.Clan("Another Clan", "staff"), null);
+        answer = new MyClan(new MyClan.Clan("Another Clan", "staff"), null, false);
         account++;
         look(3);
         assertEquals(2, asked);
@@ -125,10 +132,45 @@ public class ClanSyncServiceTest {
     }
 
     @Test
+    public void sendsTheListOnceWhenAskedForIt() throws Exception {
+        answer = new MyClan(null, null, true);
+        look(5);
+        assertEquals(Collections.singletonList("2"), checked);
+        assertEquals(Collections.emptyList(), sent);
+
+        set("askedAt", 0L);
+        look(5);
+        assertEquals("asked again", 2, checked.size());
+
+        answer = new MyClan(null, null, false);
+        set("askedAt", 0L);
+        look(5);
+        assertEquals(2, checked.size());
+
+        answer = new MyClan(null, null, true);
+        isEnabled = false;
+        account++;
+        look(5);
+        assertEquals("sharing is off", 2, checked.size());
+    }
+
+    @Test
+    public void waitsForTheGameToLoadTheClan() {
+        answer = new MyClan(null, null, true);
+        List<String> loaded = new ArrayList<>(members);
+        members.clear();
+        look(3);
+        assertEquals(Collections.emptyList(), checked);
+        members.addAll(loaded);
+        look(3);
+        assertEquals(Collections.singletonList("2"), checked);
+    }
+
+    @Test
     public void plansASyncForEachMomentOnce() throws Exception {
         String start = Instant.now().plusSeconds(600).toString();
         String end = Instant.now().plusSeconds(1200).toString();
-        answer = new MyClan(null, Arrays.asList(start, end));
+        answer = new MyClan(null, Arrays.asList(start, end), false);
         look(1);
         Object first = planned().values().iterator().next();
         assertEquals(2, planned().size());
@@ -138,13 +180,13 @@ public class ClanSyncServiceTest {
         assertEquals(2, planned().size());
         assertTrue(planned().containsValue(first));
 
-        answer = new MyClan(null, Collections.singletonList(end));
+        answer = new MyClan(null, Collections.singletonList(end), false);
         set("askedAt", 0L);
         look(1);
         assertEquals(1, planned().size());
 
         account++;
-        answer = new MyClan(null, null);
+        answer = new MyClan(null, null, false);
         look(1);
         assertEquals(0, planned().size());
     }

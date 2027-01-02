@@ -13,6 +13,8 @@ public class MyClan {
     // When a competition of the player starts or ends
     @Nullable
     private final List<String> syncTimes;
+    // Nobody manages the clan, and RuneProfile wants to know who is in it
+    private final boolean isListAsked;
 
     @Data
     public static class Clan {
